@@ -2,6 +2,8 @@
 
 **Suite 0.11.0** · GPL-3.0-or-later · CLAP + LV2 · Linux
 
+**User manual:** [Suite Control & Suite Channel Plus (PDF)](docs/Suite-Control-Manual.pdf) · [Markdown source](docs/manual.md)
+
 Suite Control lives on a folder or group track. It does two jobs:
 
 1. **Mix bus.** An SSL-style VCA bus compressor, the Dusk 4K bus EQ, console
