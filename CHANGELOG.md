@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.0 — 2026-12-14
+
+- Suite Channel Plus inherits the retuned 76Blue compressor from the RELIC
+  RF-76 comparisons (new drive/colour shaping, corrected attack direction).
+- Rebuilt against the refreshed Suite Bundle components; no peer-protocol
+  changes.
+
 ## 0.11.0
 
 - The strip view gains an `OSC` page: eight strips mirror the host's tracks

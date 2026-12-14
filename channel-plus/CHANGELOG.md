@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 — 2026-12-14
+
+- 76Blue compressor model retuned against the RELIC RF-76 Rev A reference:
+  new input-drive shaping, 2nd-harmonic-weighted FET colour with the reference
+  harmonic plateau, corrected 1–7 attack direction, and a faster F.ATK step.
+- The fixed strip release stays around 360 ms on the new 1–7 time scale.
+
 ## Unreleased
 
 - Peer protocol v3: remote edits arrive as requests, separate from the value

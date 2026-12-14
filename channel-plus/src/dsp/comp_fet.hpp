@@ -20,10 +20,10 @@ class FetLimiter {
 public:
   void prepare(float sampleRate) noexcept {
     sr_ = sampleRate > 0.0f ? sampleRate : 48000.0f;
-    inputBias_ = 0.26f;
+    inputBias_ = 0.20f;
     fetBias_ = 0.0f;
-    baseDrive_ = 1.30f;
-    inputDriveScale_ = 1.60f;
+    baseDrive_ = 1.00f;
+    inputDriveScale_ = 0.80f;
     for (int ch = 0; ch < 2; ++ch) {
       lpOut_[ch].set(20000.0f, sr_);
       dcLp_[ch].set(5.0f, sr_);
@@ -53,21 +53,20 @@ public:
     // gain cell, attack character and program-dependent colour.
     constexpr float kUnityInput = 0.603f;  // 0 dB through the -80..+23 dB law
     inputSmooth_.setTarget(1.0f);
-    driveSmooth_.setTarget(baseDrive_ + inputDriveScale_ * kUnityInput);
+    const float driveInput = std::min(kUnityInput, 0.50f);
+    driveSmooth_.setTarget(baseDrive_ + inputDriveScale_ * driveInput);
     thresholdDb_ = compThresholdDb(c.compThreshold);
 
     ratio_ = 4.0f;
     allButtons_ = false;
 
-    const float attack = c.compFast ? 0.0f : 0.85f;
-    const float attackStep =
-        1.0f + std::round(clamp01(attack) * 6.0f);
-    attackMs_ = 0.04f * std::pow(40.0f, (attackStep - 1.0f) / 6.0f);
+    // Faceplate positions run 1..7 with 7 the fastest: the F.ATK switch
+    // picks the fastest step or a clearly slower ~0.9 ms release.
+    const float attackStep = c.compFast ? 7.0f : 2.0f;
+    attackMs_ = 1.6f * std::pow(0.025f, (attackStep - 1.0f) / 6.0f);
 
-    const float release = 0.65f;
-    const float releaseStep =
-        1.0f + std::round(clamp01(release) * 6.0f);
-    releaseMs_ = 50.0f * std::pow(22.0f, (releaseStep - 1.0f) / 6.0f);
+    // Keep the strip's fixed release at about 360 ms on the new 1..7 scale.
+    releaseMs_ = 1100.0f * std::pow(50.0f / 1100.0f, 0.368f);
 
     attackCoeff_ = hdsp::timeCoeff(attackMs_, sr_);
     releaseCoeff_ = hdsp::timeCoeff(releaseMs_, sr_);
@@ -101,8 +100,9 @@ public:
     const float grDb = std::max(overDb_ * slope, 0.0f);
     const float gain = hdsp::dbToGain(-grDb);
 
-    const float grNorm = std::min(std::max(grDb / 20.0f, 0.0f), 1.5f);
-    const float fetDrive = 2.2f + 3.2f * grNorm + 0.66f;
+    const float grNorm = std::min(std::max(grDb / 20.0f, 0.0f), 0.45f);
+    const float ratioDrive = 0.12f * 3.0f;  // fixed 4:1 button
+    const float fetDrive = 2.0f + 2.2f * grNorm + ratioDrive;
 
     const float makeup = makeupSmooth_.next();
     const float output = outputSmooth_.next();
@@ -133,10 +133,10 @@ private:
 
   float sr_ = 48000.0f;
   Controls controls_;
-  float inputBias_ = 0.26f;
+  float inputBias_ = 0.20f;
   float fetBias_ = 0.0f;
-  float baseDrive_ = 1.30f;
-  float inputDriveScale_ = 1.60f;
+  float baseDrive_ = 1.00f;
+  float inputDriveScale_ = 0.80f;
   float ratio_ = 4.0f;
   float thresholdDb_ = -28.0f;
   bool allButtons_ = false;
