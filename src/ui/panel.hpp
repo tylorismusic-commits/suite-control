@@ -121,6 +121,7 @@ private:
     Knob, Remote, RemotePill, RemoteFader, Pill, Tab, Capture, Strip, Rename,
     Page, View, Scroll, Mute, Solo, RemoteButton,
     InsertCell, InsertTab, InsertKnob, InsertPill, PickerItem, PickerCancel,
+    PickerAll,
     Transport, OscStrip, OscKnob, OscFader, OscPill, OscHide, OscSetup
   };
 
@@ -203,6 +204,9 @@ private:
   int pickerBus_ = 0;
   int pickerChannel_ = 0;
   int pickerSlot_ = 0;
+  uint64_t pickerTrackKey_ = 0;
+  std::string pickerTrackName_;
+  bool pickerShowAll_ = false;
   std::vector<int> pickerEntries_;
   struct InsertHeader {
     std::string text;

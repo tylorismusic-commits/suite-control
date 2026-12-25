@@ -595,7 +595,7 @@ They are separate plug-ins, not part of the Suite Control install. The Suite Bun
 1. Add the insert plug-in to the track whose audio you want it to process (often the same track as the Suite Channel Plus instance), in the host's FX chain. Put it where you want it in the audio path.
 2. Open Suite Control and go to the channel's **OUT** view.
 3. Click an empty insert cell (the `+`).
-4. The **ADD INSERT** picker lists the inserts that are running and not yet linked.
+4. The **ADD INSERT** picker lists the unassigned inserts running on the **same track** as that channel strip (matching the host's per-track identity in REAPER). If you need an insert from another track on purpose, click **SHOW ALL TRACKS**; other tracks' inserts then appear marked in amber.
 5. Click the insert you want. It is assigned to that slot.
 
 A linked cell shows a short name (COMP, SPAC, CSEQ) and a dot. Clicking the cell toggles bypass. Clicking the channel's insert tab opens the generated control page.
@@ -866,7 +866,7 @@ Press **SYNC TRACKS**. In REAPER this restarts the selection sweep that makes th
 
 ## 14.6 The insert picker is empty
 
-The picker only lists inserts that are running in the same process and are not already linked. Add Comp Suite, Space Suite or Common Sense EQ to a track, open its UI once, then reopen the picker.
+The picker only lists inserts that are running in the same process, are not already linked, and are on the same track as the selected channel strip. Add the insert to that track, open its UI once, then reopen the picker. If the host does not provide track identity, or you deliberately want another track's insert, use **SHOW ALL TRACKS**.
 
 ## 14.7 The insert cell will not unlink
 

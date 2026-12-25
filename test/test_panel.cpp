@@ -348,6 +348,64 @@ int main() {
     strip.unregisterSlot();
   }
 
+  // Track-scoped insert picker: an insert on another track is hidden by
+  // default and only becomes assignable after explicitly choosing SHOW ALL.
+  {
+    suite::peer::Client strip;
+    strip.registerSlot(7, "Suite Channel Plus", suite::ch::kCount);
+    strip.setTrackIdentity("Track 2", 0x2222222222222222ull);
+    suite::peer::Client same;
+    const int sameSlot = same.registerSlot(0, "EQ Suite", 1,
+                                           suite::peer::kKindInsert, 0);
+    same.setTrackIdentity("Track 2", 0x2222222222222222ull);
+    suite::peer::Client other;
+    const int otherSlot = other.registerSlot(0, "Comp Suite", 1,
+                                             suite::peer::kKindInsert, 0);
+    other.setTrackIdentity("Track 3", 0x3333333333333333ull);
+    suite::peer::ParamMeta meta[1] = {};
+    std::snprintf(meta[0].symbol, sizeof(meta[0].symbol), "power");
+    std::snprintf(meta[0].name, sizeof(meta[0].name), "Power");
+    std::snprintf(meta[0].group, sizeof(meta[0].group), "Global");
+    meta[0].max = 1.0f;
+    meta[0].flags = suite::peer::kMetaToggle;
+    same.publishMeta(meta, 1);
+    other.publishMeta(meta, 1);
+    same.publish(0, 1.0);
+    other.publish(0, 1.0);
+
+    suite::Shared ss;
+    ss.set(suite::P_BUS, 7.0);
+    suite::PanelState sts;
+    suite::Panel ps;
+    ps.tick(ss, sts);
+    ps.pointerDown(ss, sts, 748.0, 92.0, false);  // OUT view
+    ps.pointerUp();
+    ps.tick(ss, sts);
+    ps.pointerDown(ss, sts, 48.0, 155.0, false);  // slot 1 picker
+    ps.pointerUp();
+    ps.pointerDown(ss, sts, 400.0, 276.0, false);  // first row (same track)
+    ps.pointerUp();
+    suite::peer::Slot& es = same.raw()->slot[sameSlot];
+    suite::peer::Slot& eo = other.raw()->slot[otherSlot];
+    check(es.linkBus.load() == 7 && es.linkSlot.load() == 1,
+          "picker assigns an insert from the same track");
+    check(eo.linkBus.load() == 0,
+          "insert on another track is not listed or assigned by default");
+
+    ps.pointerDown(ss, sts, 98.0, 155.0, false);  // slot 2 picker
+    ps.pointerUp();
+    ps.pointerDown(ss, sts, 800.0, 215.0, false);  // SHOW ALL TRACKS
+    ps.pointerUp();
+    ps.pointerDown(ss, sts, 400.0, 276.0, false);  // other track row
+    ps.pointerUp();
+    check(eo.linkBus.load() == 7 && eo.linkChannel.load() == 1 &&
+              eo.linkSlot.load() == 2,
+          "SHOW ALL TRACKS allows deliberate cross-track assignment");
+    same.unregisterSlot();
+    other.unregisterSlot();
+    strip.unregisterSlot();
+  }
+
   cairo_destroy(cr);
   cairo_surface_destroy(surface);
   std::printf("%d failure(s)\n", failures);

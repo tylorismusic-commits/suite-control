@@ -91,6 +91,17 @@ int main() {
   insert.setShortName("CSEQ");
   check(std::strcmp(hub.shortName(entry), "CSEQ") == 0,
         "short name round-trips");
+  insert.setTrackIdentity("Track 2", 0x123456789abcdef0ull);
+  hub.refresh();
+  entry = -1;
+  for (int i = 0; i < hub.size(); ++i) {
+    if (hub.instanceId(i) == id) entry = i;
+  }
+  char tn[suite::peer::kTrackBytes] = {};
+  if (entry >= 0) hub.trackName(entry, tn, sizeof(tn));
+  check(entry >= 0 && hub.trackKey(entry) == 0x123456789abcdef0ull &&
+            std::strcmp(tn, "Track 2") == 0,
+        "host track identity round-trips");
   const float curveIn[3] = {0.0f, 3.0f, -6.0f};
   insert.publishCurve(curveIn, 3);
   float curveOut[8] = {};

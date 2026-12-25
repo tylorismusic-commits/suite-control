@@ -31,6 +31,7 @@
 #include "dsp/engine.hpp"
 #include "params.hpp"
 #include "peer.hpp"
+#include "../../../src/host_track.hpp"
 #include "version.hpp"
 #include "ui/geometry.hpp"
 #include "ui/panel.hpp"
@@ -470,6 +471,7 @@ constexpr uint32_t kMaxPorts = 4;
 struct Plugin {
   clap_plugin_t plugin{};
   const clap_host_t* host = nullptr;
+  suite::HostTrackIdentity hostTrack;
   Shared shared;
   Engine engine;
   Editor editor{shared};
@@ -953,7 +955,11 @@ const reaper::EmbedUI kEmbedExt = {&inlineEditor};
 
 // --- Plugin lifecycle -------------------------------------------------------
 
-bool pluginInit(const clap_plugin_t*) { return true; }
+bool pluginInit(const clap_plugin_t* p) {
+  Plugin* s = self(p);
+  if (s) s->hostTrack = suite::queryHostTrack(s->host);
+  return true;
+}
 
 void pluginDestroy(const clap_plugin_t* p) {
   delete self(p);
@@ -966,10 +972,12 @@ bool pluginActivate(const clap_plugin_t* p, double sampleRate, uint32_t,
   s->engine.prepare(static_cast<float>(sampleRate),
                     static_cast<float>(s->shared.get(P_OVERSAMPLE)));
   s->active.store(true, std::memory_order_relaxed);
+  s->hostTrack = suite::queryHostTrack(s->host);
   if (!s->peerRegistered &&
       s->peer.registerSlot(static_cast<uint32_t>(s->shared.get(P_BUS) + 0.5),
                            kPluginName, P_COUNT) >= 0) {
     s->peerRegistered = true;
+    s->peer.setTrackIdentity(s->hostTrack.name, s->hostTrack.key);
   }
   if (!s->peerRun.exchange(true)) {
     s->peerThread = std::thread([s] {

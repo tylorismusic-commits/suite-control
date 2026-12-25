@@ -690,6 +690,14 @@ void Panel::openPicker(int strip, int slot) {
   pickerBus_ = hub_.bus(strip);
   pickerChannel_ = channelOf(strip);
   pickerSlot_ = slot;
+  pickerTrackKey_ = hub_.trackKey(strip);
+  char tn[suite::peer::kTrackBytes] = {};
+  hub_.trackName(strip, tn, sizeof(tn));
+  pickerTrackName_ = tn;
+  // If the host did not give us a track identity (some hosts/LV2), fall back
+  // to the old all-inserts picker.  With a known track, scope by default and
+  // only widen when the user explicitly asks for all tracks.
+  pickerShowAll_ = pickerTrackKey_ == 0;
 }
 
 void Panel::layoutPicker() {
@@ -697,11 +705,13 @@ void Panel::layoutPicker() {
   const int self = static_cast<int>(getpid());
   // Prefer inserts running in this host process; sandboxed/other hosts' ones
   // still appear, but after the ones the user is most likely to mean.
+  const bool scoped = pickerTrackKey_ != 0 && !pickerShowAll_;
   for (int pass = 0; pass < 2; ++pass) {
     for (int k = 0; k < hub_.size(); ++k) {
       if (hub_.kind(k) != peer::kKindInsert) continue;
       if (!hub_.metaReady(k)) continue;
       if (hub_.link(k).bus != 0) continue;  // already assigned somewhere
+      if (scoped && hub_.trackKey(k) != pickerTrackKey_) continue;
       const bool local = hub_.ownerPid(k) == self;
       if ((pass == 0) != local) continue;
       pickerEntries_.push_back(k);
@@ -719,6 +729,16 @@ void Panel::layoutPicker() {
     row.h = 24;
     row.label = hub_.name(pickerEntries_[i]);
     widgets_.push_back(row);
+  }
+  if (pickerTrackKey_ != 0) {
+    Widget all;
+    all.kind = Kind::PickerAll;
+    all.x = pickerX_ + pickerW_ - 174.0;
+    all.y = pickerY_ + 14.0;
+    all.w = 154.0;
+    all.h = 24.0;
+    all.label = pickerShowAll_ ? "SAME TRACK ONLY" : "SHOW ALL TRACKS";
+    widgets_.push_back(all);
   }
   Widget cancel;
   cancel.kind = Kind::PickerCancel;
@@ -1662,8 +1682,13 @@ bool Panel::pointerDown(Shared& shared, PanelState& state, double x, double y,
                      y <= w.y + w.h);
     if (!hit) continue;
     if (pickerOpen_ && w.kind != Kind::PickerItem &&
-        w.kind != Kind::PickerCancel) {
+        w.kind != Kind::PickerCancel && w.kind != Kind::PickerAll) {
       continue;  // the picker is modal over the strips
+    }
+    if (w.kind == Kind::PickerAll) {
+      pickerShowAll_ = !pickerShowAll_;
+      layout(shared, state);
+      return true;
     }
     if (w.kind == Kind::PickerItem) {
       const int entry = pickerEntries_[static_cast<size_t>(w.index)];
@@ -1709,6 +1734,7 @@ bool Panel::pointerDown(Shared& shared, PanelState& state, double x, double y,
     switch (w.kind) {
       case Kind::InsertCell:
       case Kind::PickerItem:
+      case Kind::PickerAll:
       case Kind::PickerCancel:
         return true;  // handled above
       case Kind::Transport:
@@ -2806,6 +2832,7 @@ void Panel::drawBusPage(cairo_t* cr, const Shared& shared,
       case Kind::InsertKnob:
       case Kind::InsertPill:
       case Kind::PickerItem:
+      case Kind::PickerAll:
       case Kind::PickerCancel:
         break;  // drawn by their own pass
       case Kind::Page:
@@ -2877,20 +2904,45 @@ void Panel::drawPicker(cairo_t* cr) {
   plate(cr, pickerX_, pickerY_, pickerW_, pickerH_, nullptr);
   text(cr, "ADD INSERT", pickerX_ + 20, pickerY_ + 30, 14, 0, kLegend.r,
        kLegend.g, kLegend.b);
-  char sub[64];
-  std::snprintf(sub, sizeof(sub), "BUS %s  CH %d  SLOT %d",
-                kBusLabels[std::clamp(pickerBus_, 0, 8)], pickerChannel_,
-                pickerSlot_);
-  text(cr, sub, pickerX_ + 20, pickerY_ + 52, 9, 0, kLegendDim.r,
+  char sub[192];
+  if (pickerTrackKey_ == 0) {
+    std::snprintf(sub, sizeof(sub), "BUS %s  CH %d  SLOT %d   TRACK UNKNOWN",
+                  kBusLabels[std::clamp(pickerBus_, 0, 8)], pickerChannel_,
+                  pickerSlot_);
+  } else if (pickerShowAll_) {
+    std::snprintf(sub, sizeof(sub), "BUS %s  CH %d  SLOT %d   ALL TRACKS",
+                  kBusLabels[std::clamp(pickerBus_, 0, 8)], pickerChannel_,
+                  pickerSlot_);
+  } else {
+    std::snprintf(sub, sizeof(sub), "BUS %s  CH %d  SLOT %d   TRACK: %s",
+                  kBusLabels[std::clamp(pickerBus_, 0, 8)], pickerChannel_,
+                  pickerSlot_, pickerTrackName_.c_str());
+  }
+  text(cr, sub, pickerX_ + 20, pickerY_ + 54, 9, 0, kLegendDim.r,
        kLegendDim.g, kLegendDim.b);
 
   if (pickerEntries_.empty()) {
-    text(cr, "No unassigned Suite inserts are running in this process.",
-         pickerX_ + 20, pickerY_ + 94, 10, 0, kLegendDim.r, kLegendDim.g,
-         kLegendDim.b);
-    text(cr, "Insert Comp Suite, Space Suite, Common Sense EQ or EQ Suite on a track.",
-         pickerX_ + 20, pickerY_ + 112, 9, 0, kLegendDim.r, kLegendDim.g,
-         kLegendDim.b);
+    if (pickerTrackKey_ != 0 && !pickerShowAll_) {
+      text(cr, "No unassigned Suite inserts are running on this track.",
+           pickerX_ + 20, pickerY_ + 94, 10, 0, kLegendDim.r, kLegendDim.g,
+           kLegendDim.b);
+      text(cr, "Use SHOW ALL TRACKS to assign an insert from another track.",
+           pickerX_ + 20, pickerY_ + 112, 9, 0, kLegendDim.r, kLegendDim.g,
+           kLegendDim.b);
+    } else {
+      text(cr, "No unassigned Suite inserts are running in this process.",
+           pickerX_ + 20, pickerY_ + 94, 10, 0, kLegendDim.r, kLegendDim.g,
+           kLegendDim.b);
+      text(cr,
+           "Insert Comp Suite, Space Suite, Common Sense EQ or EQ Suite on a track.",
+           pickerX_ + 20, pickerY_ + 112, 9, 0, kLegendDim.r, kLegendDim.g,
+           kLegendDim.b);
+    }
+  }
+  for (const Widget& w : widgets_) {
+    if (w.kind == Kind::PickerAll) {
+      pill(cr, w, w.label, pickerShowAll_);
+    }
   }
   for (const Widget& w : widgets_) {
     if (w.kind != Kind::PickerItem) continue;
@@ -2899,6 +2951,22 @@ void Panel::drawPicker(cairo_t* cr) {
     cairo_fill(cr);
     text(cr, w.label, w.x + 12, w.y + 16, 10, 0, kLegend.r, kLegend.g,
          kLegend.b);
+    if (pickerTrackKey_ != 0 && pickerShowAll_ &&
+        w.index >= 0 && w.index < static_cast<int>(pickerEntries_.size())) {
+      const int entry = pickerEntries_[static_cast<size_t>(w.index)];
+      char tn[suite::peer::kTrackBytes] = {};
+      hub_.trackName(entry, tn, sizeof(tn));
+      std::string shown = tn[0] ? tn : "unknown track";
+      if (shown.size() > 22) shown = shown.substr(0, 21) + "...";
+      const bool same = hub_.trackKey(entry) == pickerTrackKey_;
+      if (same) {
+        text(cr, shown.c_str(), w.x + w.w - 30, w.y + 16, 8, 2,
+             kLegendDim.r, kLegendDim.g, kLegendDim.b);
+      } else {
+        text(cr, shown.c_str(), w.x + w.w - 30, w.y + 16, 8, 2, 0.94, 0.70,
+             0.34);
+      }
+    }
     text(cr, "+", w.x + w.w - 18, w.y + 17, 12, 1, kAccent.r, kAccent.g,
          kAccent.b);
   }
@@ -3115,6 +3183,7 @@ void Panel::drawDetailPage(cairo_t* cr, const Shared& shared,
       case Kind::InsertKnob:
       case Kind::InsertPill:
       case Kind::PickerItem:
+      case Kind::PickerAll:
       case Kind::PickerCancel:
         break;  // drawn by the tab pass or the insert page
 

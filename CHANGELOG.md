@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Insert picker is now track-scoped: Suite Channel Plus/Focus, Comp Suite,
+  Space Suite, Common Sense EQ, EQ Suite and Creative Channel publish the
+  host's CLAP track identity (`clap.track-info/1`) over the peer bus, and the
+  ADD INSERT picker lists only unassigned inserts running on the same track
+  as the selected channel strip.  `SHOW ALL TRACKS` in the picker explicitly
+  reveals other tracks (marked in amber) for deliberate cross-track linking;
+  hosts without track info keep the previous all-inserts fallback.
 - Insert picker guidance names EQ Suite alongside Comp Suite, Space Suite and
   Common Sense EQ.  EQ Suite registers through peer protocol v6 with metadata,
   formatted readouts, a response curve and per-model control visibility.
