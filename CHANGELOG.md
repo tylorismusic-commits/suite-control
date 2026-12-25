@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Insert picker guidance names EQ Suite alongside Comp Suite, Space Suite and
+  Common Sense EQ.  EQ Suite registers through peer protocol v6 with metadata,
+  formatted readouts, a response curve and per-model control visibility.
+
 ## 0.13.0 — 2026-12-25
 
 - New **Suite Channel Focus** (`channel-focus/`): console-style channel strip

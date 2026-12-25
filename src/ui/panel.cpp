@@ -2888,7 +2888,7 @@ void Panel::drawPicker(cairo_t* cr) {
     text(cr, "No unassigned Suite inserts are running in this process.",
          pickerX_ + 20, pickerY_ + 94, 10, 0, kLegendDim.r, kLegendDim.g,
          kLegendDim.b);
-    text(cr, "Insert Comp Suite, Space Suite or Common Sense EQ on a track.",
+    text(cr, "Insert Comp Suite, Space Suite, Common Sense EQ or EQ Suite on a track.",
          pickerX_ + 20, pickerY_ + 112, 9, 0, kLegendDim.r, kLegendDim.g,
          kLegendDim.b);
   }
