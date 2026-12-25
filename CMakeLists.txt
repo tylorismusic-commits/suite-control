@@ -186,8 +186,8 @@ target_link_libraries(suite_osc_test PRIVATE Threads::Threads)
 target_compile_features(suite_osc_test PRIVATE cxx_std_17)
 add_test(NAME suite_osc COMMAND suite_osc_test)
 
-# End-to-end peer test against the installed Suite Channel Plus binary.
-set(PLUS_CLAP "$ENV{HOME}/.clap/SuiteChannelPlus.clap")
+# End-to-end peer test against the Suite Channel Plus binary from this build.
+set(PLUS_CLAP "${CMAKE_BINARY_DIR}/clap/SuiteChannelPlus.clap")
 add_executable(suite_peer_integration test/integration_test.cpp)
 target_include_directories(suite_peer_integration PRIVATE
   "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/third_party/clap/include")
