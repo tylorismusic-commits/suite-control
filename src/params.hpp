@@ -155,6 +155,12 @@ public:
   bool takeDirty(uint32_t p) noexcept {
     return dirty_[p].exchange(false, std::memory_order_acquire);
   }
+  bool anyDirty() const noexcept {
+    for (uint32_t p = 0; p < P_COUNT; ++p) {
+      if (dirty_[p].load(std::memory_order_acquire)) return true;
+    }
+    return false;
+  }
   uint64_t revision() const noexcept {
     return revision_.load(std::memory_order_relaxed);
   }

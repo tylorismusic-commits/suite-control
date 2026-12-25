@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.13.0 — 2026-12-25
+
+- New **Suite Channel Focus** (`channel-focus/`): console-style channel strip
+  based on the Focusrite Studio Console workflow, with Focusrite-style blue-slate
+  and grey modules, round LED switches, warm yellow and silver knobs, and a
+  combined 1000×680 editor plus vertical MCP strip. Adds continuous compressor ratio/attack/release, split-band de-esser,
+  filter-to-dynamics routing, THD drive and output mute, with an original
+  Focusrite-style four-band EQ plus 60–600 Hz Peak filter and output fader. Integrates with Suite Control as a peer strip (BUS
+  selector, arm/CAPTURE, remote mirroring) and provides a REAPER embedded
+  TCP/MCP strip with scrollable list and compact grid layouts.
+- Suite Control gains the REAPER embedded TCP/MCP mixer strip via
+  `cockos.reaper_embedui`: stacked COMPRESSOR / EQUALISER / SUMMING-OUTPUT
+  modules, BUS selector in the header, live output meter and bus-compressor GR,
+  a draggable output fader, tall auto-sizing slot and scrollbar.  Its LV2 build
+  also publishes a Harrison/Ardour inline GR display.
+- Suite Channel Plus (and its companion changes) gains REAPER embedded TCP/MCP
+  UI via `cockos.reaper_embedui`: **Show embedded UI in MCP** in REAPER's FX
+  list expands the channel into a tall vertical console strip with a scrollbar when capped, stacked
+  INPUT/DYNAMICS/EQUALISER/OUTPUT modules, large knobs and pills, an output
+  fader and live meters, all in the main faceplate style.
+
 ## 0.12.0 — 2026-12-14
 
 - Suite Channel Plus inherits the retuned 76Blue compressor from the RELIC

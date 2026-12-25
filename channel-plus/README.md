@@ -131,6 +131,25 @@ These are the 4K EQ 2 calibrated filters.
 A/B slots and the copy/paste clipboard live in the editor and are not saved in
 host state.
 
+## REAPER embedded mixer UI
+
+In REAPER, right-click the plug-in in the FX list (or its title bar) and
+choose **Show embedded UI in MCP** to put a dedicated vertical console strip
+inline in the mixer; **Show embedded UI in TCP** does the same in the track
+panel.  The mixer strip requests a tall embedded slot and fills whatever height
+REAPER makes available, so a full-page or undocked mixer reveals more controls
+at once than a small docked strip.  At normal mixer-strip width the controls
+switch to a single-column vertical strip: large knobs with the label and live value on the right, two-up selector
+pills, and a visible scrollbar in a right-hand gutter.  Drag the scrollbar
+thumb, or use the mouse wheel over the strip, to scroll through the modules
+when the slot is shorter than the full strip.  Wider embedded areas (140 px+)
+switch to the compact multi-column strip.  INPUT, DYNAMICS, EQUALISER and
+OUTPUT stay stacked top to bottom with the same faceplate, knob caps, colour
+coding, buttons and fader style as the editor; drag knobs or the output fader
+and double-click to reset.  The OUTPUT section carries the fader, stereo level
+meter and comp/gate GR meters.  Suite Channel Plus shows its BUS selector in
+the header.  Typed right-click entry remains editor-only.
+
 ## Presets
 
 Factory banks: Vocal, Drums, Bass, Guitars, Mix Bus, Utility. Every preset

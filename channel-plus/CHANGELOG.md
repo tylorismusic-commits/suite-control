@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.1 — 2026-12-25
+
+- REAPER embedded TCP/MCP UI (`cockos.reaper_embedui`): right-click Suite
+  Channel Plus in REAPER's FX list and choose **Show embedded UI in MCP** (or
+  TCP) for a dedicated vertical console strip.  The mixer view requests a tall slot and fills whatever height REAPER makes
+  available (so an undocked full-page mixer reveals more controls at once); at
+  normal mixer width it lays the strip out as a single-column list with large
+  knobs, labels and live values, two-up selector pills, a header BUS selector,
+  a short XFMR colour label and a wide draggable scrollbar for the remaining
+  rows.  Wider slots use the compact multi-column strip.
+  INPUT/DYNAMICS/EQUALISER/OUTPUT stay stacked with the main faceplate style,
+  output fader and live stereo/GR meters.  Drag, wheel and double-click work
+  inline; header/scrollbar wheel or thumb drag scrolls.
+
 ## 0.4.0 — 2026-12-14
 
 - 76Blue compressor model retuned against the RELIC RF-76 Rev A reference:

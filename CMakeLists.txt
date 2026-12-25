@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(suite_bundle VERSION 0.4.0 LANGUAGES CXX)
+project(suite_bundle VERSION 0.13.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -195,6 +195,10 @@ target_link_libraries(suite_peer_integration PRIVATE ${CMAKE_DL_LIBS})
 target_compile_features(suite_peer_integration PRIVATE cxx_std_17)
 add_test(NAME suite_peer_integration
   COMMAND suite_peer_integration "${PLUS_CLAP}")
+add_test(NAME suite_peer_integration_focus
+  COMMAND suite_peer_integration
+          "${CMAKE_BINARY_DIR}/clap/SuiteChannelFocus.clap"
+          "Suite Channel Focus")
 
 suite_hide_symbols(suite_control)
 
@@ -206,6 +210,7 @@ suite_hide_symbols(suite_control_lv2_ui)
 # Suite Channel Plus (same distribution, separate plug-ins)
 # ---------------------------------------------------------------------------
 add_subdirectory(channel-plus)
+add_subdirectory(channel-focus)
 
 # ---------------------------------------------------------------------------
 # The installed LV2 bundle: both plug-ins, one manifest, one set of resources.
@@ -218,19 +223,25 @@ add_custom_target(suite_lv2_bundle ALL
           $<TARGET_FILE:suite_control_lv2_ui>
           $<TARGET_FILE:suite_channel_plus_lv2>
           $<TARGET_FILE:suite_channel_plus_lv2_ui>
+          $<TARGET_FILE:suite_channel_focus_lv2>
+          $<TARGET_FILE:suite_channel_focus_lv2_ui>
           "${CMAKE_SOURCE_DIR}/lv2/suite_control.ttl"
           "${CMAKE_SOURCE_DIR}/channel-plus/lv2/suite_channel_plus.ttl"
           "${CMAKE_SOURCE_DIR}/channel-plus/lv2/presets.ttl"
+          "${CMAKE_SOURCE_DIR}/channel-focus/lv2/suite_channel_focus.ttl"
+          "${CMAKE_SOURCE_DIR}/channel-focus/lv2/suite_channel_focus_presets.ttl"
           "${CMAKE_SOURCE_DIR}/assets/fonts/Jost-ExtraBold.ttf"
           "${CMAKE_SOURCE_DIR}/assets/fonts/OFL.txt"
           "${SUITE_LV2_DIR}/"
   COMMAND ${CMAKE_COMMAND}
           -DIN1=${CMAKE_SOURCE_DIR}/lv2/manifest.ttl
           -DIN2=${CMAKE_SOURCE_DIR}/channel-plus/lv2/manifest.ttl
+          -DIN3=${CMAKE_SOURCE_DIR}/channel-focus/lv2/manifest.ttl
           -DOUT=${SUITE_LV2_DIR}/manifest.ttl
           -P "${CMAKE_SOURCE_DIR}/tools/merge_manifest.cmake"
   DEPENDS suite_control_lv2 suite_control_lv2_ui
-          suite_channel_plus_lv2 suite_channel_plus_lv2_ui)
+          suite_channel_plus_lv2 suite_channel_plus_lv2_ui
+          suite_channel_focus_lv2 suite_channel_focus_lv2_ui)
 
 # The installed composition is what users get, so test that exact tree.
 add_test(NAME bundle_layout
@@ -240,6 +251,8 @@ add_test(NAME bundle_lv2_control
   COMMAND suite_lv2_host_test "${SUITE_LV2_DIR}/suite_control.so")
 add_test(NAME bundle_lv2_plus
   COMMAND plus_lv2_host_test "${SUITE_LV2_DIR}/suite_channel_plus.so")
+add_test(NAME bundle_lv2_focus
+  COMMAND focus_lv2_host_test "${SUITE_LV2_DIR}/suite_channel_focus.so")
 find_program(XVFB_RUN_BUNDLE xvfb-run)
 if(XVFB_RUN_BUNDLE)
   add_test(NAME bundle_ui_control
@@ -248,14 +261,20 @@ if(XVFB_RUN_BUNDLE)
   add_test(NAME bundle_ui_plus
     COMMAND "${XVFB_RUN_BUNDLE}" -a -s "-screen 0 1600x1200x24"
             "$<TARGET_FILE:plus_lv2_ui_host_test>" "${SUITE_LV2_DIR}")
+  add_test(NAME bundle_ui_focus
+    COMMAND "${XVFB_RUN_BUNDLE}" -a -s "-screen 0 1600x1200x24"
+            "$<TARGET_FILE:focus_lv2_ui_host_test>" "${SUITE_LV2_DIR}")
 else()
   add_test(NAME bundle_ui_control
     COMMAND suite_lv2_ui_host_test "${SUITE_LV2_DIR}")
   add_test(NAME bundle_ui_plus
     COMMAND plus_lv2_ui_host_test "${SUITE_LV2_DIR}")
+  add_test(NAME bundle_ui_focus
+    COMMAND focus_lv2_ui_host_test "${SUITE_LV2_DIR}")
 endif()
 
 message(STATUS "Suite bundle ${PROJECT_VERSION}")
 message(STATUS "  LV2: ${SUITE_LV2_DIR}")
 message(STATUS "  CLAP: ${CMAKE_BINARY_DIR}/clap/SuiteControl.clap")
 message(STATUS "  CLAP: ${CMAKE_BINARY_DIR}/clap/SuiteChannelPlus.clap")
+message(STATUS "  CLAP: ${CMAKE_BINARY_DIR}/clap/SuiteChannelFocus.clap")

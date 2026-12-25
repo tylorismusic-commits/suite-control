@@ -15,6 +15,7 @@
 
 #include "console_state.hpp"
 #include "dsp/engine.hpp"
+#include "dsp/inline_display.hpp"
 #include "params.hpp"
 
 namespace {
@@ -68,6 +69,10 @@ struct Plugin {
   const LV2_URID_Map* map = nullptr;
   uint32_t chunkType = 0;
   uint32_t stateKey = 0;
+
+  suite::InlineDisplay display;
+  const suite::InlineDisplayQueueDraw* queueDraw = nullptr;
+  uint32_t drawCounter = 0;
 };
 
 LV2_Handle instantiate(const LV2_Descriptor*, double rate, const char*,
@@ -78,6 +83,11 @@ LV2_Handle instantiate(const LV2_Descriptor*, double rate, const char*,
       p->map = static_cast<const LV2_URID_Map*>(f[0]->data);
       p->chunkType = p->map->map(p->map->handle, LV2_ATOM__Chunk);
       p->stateKey = p->map->map(p->map->handle, kStateUri);
+    }
+    if (!std::strcmp((*f)->URI, suite::kInlineDisplayQueueDrawURI) &&
+        (*f)->data) {
+      p->queueDraw = static_cast<const suite::InlineDisplayQueueDraw*>(
+          static_cast<const void*>((*f)->data));
     }
   }
   p->sampleRate = static_cast<float>(rate);
@@ -147,6 +157,11 @@ void run(LV2_Handle handle, uint32_t frames) {
   if (p->outL) *p->outL = p->meters.outPeakLDb;
   if (p->outR) *p->outR = p->meters.outPeakRDb;
   if (p->latency) *p->latency = static_cast<float>(p->engine.latencySamples());
+  p->display.setGainReductionDb(p->meters.grDb);
+  if (p->queueDraw && p->queueDraw->queue_draw &&
+      ((p->drawCounter++ & 31u) == 0u)) {
+    p->queueDraw->queue_draw(p->queueDraw->handle);
+  }
 }
 
 void cleanup(LV2_Handle handle) { delete static_cast<Plugin*>(handle); }
@@ -249,8 +264,19 @@ LV2_State_Status stateRestore(LV2_Handle handle,
 
 const LV2_State_Interface kStateInterface = {stateSave, stateRestore};
 
+suite::InlineDisplaySurface* renderInlineDisplay(void* instance, uint32_t width,
+                                                 uint32_t height) {
+  auto* p = static_cast<Plugin*>(instance);
+  return p ? p->display.render(width, height) : nullptr;
+}
+
+const suite::InlineDisplayInterface kInlineDisplay = {&renderInlineDisplay};
+
 const void* extensionData(const char* uri) {
   if (uri && !std::strcmp(uri, LV2_STATE__interface)) return &kStateInterface;
+  if (uri && !std::strcmp(uri, suite::kInlineDisplayInterfaceURI)) {
+    return &kInlineDisplay;
+  }
   return nullptr;
 }
 

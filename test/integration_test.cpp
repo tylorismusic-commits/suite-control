@@ -68,6 +68,7 @@ clap_process_status process(const clap_plugin_t* plugin) {
 
 int main(int argc, char** argv) {
   const char* plusPath = argc > 1 ? argv[1] : "SuiteChannelPlus.clap";
+  const char* expectedName = argc > 2 ? argv[2] : "Suite Channel Plus";
   void* lib = dlopen(plusPath, RTLD_NOW | RTLD_LOCAL);
   if (!check(lib != nullptr, dlerror())) return 1;
   auto* entry =
@@ -96,11 +97,11 @@ int main(int argc, char** argv) {
   int slot = -1;
   for (int i = 0; i < suite::peer::kSlots; ++i) {
     if (seg->slot[i].used.load() &&
-        std::strcmp(seg->slot[i].name, "Suite Channel Plus") == 0) {
+        std::strcmp(seg->slot[i].name, expectedName) == 0) {
       slot = i;
     }
   }
-  if (!check(slot >= 0, "plus instance registers a slot")) return 1;
+  if (!check(slot >= 0, "strip instance registers a slot")) return 1;
 
   // The surface writes INPUT; the plug-in must adopt it.
   suite::peer::Client::writeRemote(seg->slot[slot], 1, 0.91);
@@ -110,11 +111,11 @@ int main(int argc, char** argv) {
   double v = 0.0;
   check(params->get_value(plugin, 1, &v), "plus reads input");
   std::printf("input after remote write: %.3f\n", v);
-  check(std::fabs(v - 0.91) < 1e-6, "remote write reaches the plus parameter");
+  check(std::fabs(v - 0.91) < 1e-6, "remote write reaches the strip parameter");
 
   // And the plug-in publishes its own value so the surface can display it.
   double published = seg->slot[slot].param[1].value.load();
-  check(std::fabs(published - 0.91) < 1e-6, "plus mirrors the value back");
+  check(std::fabs(published - 0.91) < 1e-6, "strip mirrors the value back");
 
   plugin->deactivate(plugin);
   check(!suite::peer::Client::alive(seg->slot[slot]),

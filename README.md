@@ -1,6 +1,6 @@
 # Suite Control
 
-**Suite 0.11.0** · GPL-3.0-or-later · CLAP + LV2 · Linux
+**Suite 0.13.0** · GPL-3.0-or-later · CLAP + LV2 · Linux
 
 **User manual:** [Suite Control & Suite Channel Plus (PDF)](docs/Suite-Control-Manual.pdf) · [Markdown source](docs/manual.md)
 
@@ -9,25 +9,25 @@ Suite Control lives on a folder or group track. It does two jobs:
 1. **Mix bus.** An SSL-style VCA bus compressor, the Dusk 4K bus EQ, console
    summing colour (transformer, crosstalk, noise, soft clip) and a limiter,
    applied to the summed folder audio.
-2. **Remote surface.** Eight strips mirror the **Suite Channel Plus** instances
-   assigned to the selected bucket (A-H), with Input, Comp threshold/makeup,
-   Comp In, EQ In and Output mirrored both ways. `CAPTURE` assigns every
-   unassigned instance to the current bucket.
+2. **Remote surface.** Eight strips mirror the **Suite Channel Plus** and
+   **Suite Channel Focus** instances assigned to the selected bucket (A-H),
+   with Input, Comp threshold/makeup, Comp In, EQ In and Output mirrored both
+   ways. `CAPTURE` assigns every unassigned instance to the current bucket.
 
 The host already sums the folder; Suite Control only shapes that bus and never
 touches per-channel audio.
 
 ## The Suite bundle
 
-Suite Control and **Suite Channel Plus** (`channel-plus/`) ship together as one
-distribution:
+Suite Control, **Suite Channel Plus** (`channel-plus/`) and **Suite Channel
+Focus** (`channel-focus/`) ship together as one distribution:
 
 ```
-./install.sh          # ~/.lv2/suite.lv2 + two CLAP bundles
+./install.sh          # ~/.lv2/suite.lv2 + three CLAP bundles
 ./uninstall.sh
 ```
 
-`suite.lv2` contains both plug-ins, one manifest and one set of shared
+`suite.lv2` contains all three plug-ins, one manifest and one set of shared
 resources, so hosts discover each plug-in URI exactly once. Building:
 
 ```
@@ -37,17 +37,18 @@ cmake -S . -B build && cmake --build build -j
 
 ## Peer link
 
-Suite Channel Plus and Suite Control talk through a per-host-process POSIX
-shared-memory registry (`/dev/shm/suitepeer-v6-<pid>`), so there is nothing to configure.
-Only Suite Channel Plus registers - plain Suite Channel is never affected.
+Suite Channel Plus, Suite Channel Focus and Suite Control talk through a
+per-host-process POSIX shared-memory registry (`/dev/shm/suitepeer-v6-<pid>`),
+so there is nothing to configure. Only the `+`/Focus channel strips register;
+plain Suite Channel is never affected.
 
 If the host runs plug-ins in separate processes the registry cannot be shared;
 Suite Control then still works as a mix bus but shows no strips.
 
 ## LV2
 
-One bundle, `~/.lv2/suite.lv2`, containing both plug-ins and the shared
-resources.  Both UIs are X11 and save state (parameters, channel names and
+One bundle, `~/.lv2/suite.lv2`, containing all three plug-ins and the
+shared resources.  Both UIs are X11 and save state (parameters, channel names and
 mutes, insert links) through the LV2 state interface.
 
 ## OSC
@@ -78,9 +79,9 @@ settings sheet.
 
 ## Requirements
 
-- Suite Channel Plus must be installed; plain Suite Channel is a separate,
-  unchanged plug-in.
-- CLAP first. The LV2 build of Suite Channel Plus does not register yet.
+- Suite Channel Plus and Suite Channel Focus are built and installed by this
+  bundle; plain Suite Channel is a separate, unchanged plug-in.
+- CLAP and LV2 both register the channel strips with Suite Control.
 
 ## Build
 

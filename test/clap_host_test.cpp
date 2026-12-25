@@ -9,6 +9,8 @@
 #include <cstring>
 #include <vector>
 
+#include "clap/embedded_layout.hpp"
+#include "clap/reaper_embed.hpp"
 #include "params.hpp"
 
 namespace {
@@ -29,6 +31,33 @@ bool outPush(const clap_output_events_t*, const clap_event_header_t*) {
   return true;
 }
 
+struct FakeBitmap : reaper::IBitmap {
+  int w = 0, h = 0;
+  std::vector<unsigned int> pixels;
+  FakeBitmap(int W, int H) : w(W), h(H), pixels(static_cast<size_t>(W) * H, 0u) {}
+  unsigned int* getBits() override { return pixels.data(); }
+  int getWidth() override { return w; }
+  int getHeight() override { return h; }
+  int getRowSpan() override { return w; }
+  bool resize(int nw, int nh) override {
+    w = nw; h = nh; pixels.assign(static_cast<size_t>(w) * h, 0u); return true;
+  }
+};
+
+int gShowRequests = 0;
+bool hostGuiRequestShow(const clap_host_t*) {
+  ++gShowRequests;
+  return true;
+}
+const clap_host_gui_t kHostGui = [] {
+  clap_host_gui_t g{};
+  g.request_show = hostGuiRequestShow;
+  return g;
+}();
+const void* hostGetExtension(const clap_host_t*, const char* id) {
+  if (id && std::strcmp(id, CLAP_EXT_GUI) == 0) return &kHostGui;
+  return nullptr;
+}
 const clap_host_t kHost = [] {
   clap_host_t h{};
   h.clap_version = CLAP_VERSION;
@@ -36,6 +65,7 @@ const clap_host_t kHost = [] {
   h.vendor = "tylorismusic";
   h.url = "https://example.invalid";
   h.version = "0";
+  h.get_extension = hostGetExtension;
   return h;
 }();
 
@@ -81,6 +111,60 @@ int main(int argc, char** argv) {
       plugin->get_extension(plugin, CLAP_EXT_PARAMS));
   if (!check(params != nullptr, "params extension")) return 1;
   check(params->count(plugin) == suite::P_COUNT, "parameter count");
+
+  // REAPER embedded TCP/MCP UI.
+  {
+    const auto* embed = static_cast<const reaper::EmbedUI*>(
+        plugin->get_extension(plugin, reaper::kExtensionId));
+    if (check(embed != nullptr, "REAPER embedded UI extension")) {
+      check(embed->inline_editor(plugin, reaper::WM_IS_SUPPORTED, nullptr,
+                                 nullptr) == 1,
+            "embedded UI supported");
+      reaper::SizeHints hints{};
+      hints.flags = 2;
+      check(embed->inline_editor(plugin, reaper::WM_GETMINMAXINFO, nullptr,
+                                 &hints) == 1,
+            "embedded UI size hints");
+      check(hints.preferred_aspect > 0 && hints.preferred_aspect <= 32768 &&
+                hints.min_width <= 72 && hints.min_height <= 64,
+            "embedded UI requests tall strip without conflicting minimums");
+      FakeBitmap bitmap(170, 680);
+      reaper::DrawInfo draw{};
+      draw.context = 2;
+      draw.dpi = 256;
+      draw.width = bitmap.w;
+      draw.height = bitmap.h;
+      check(embed->inline_editor(plugin, reaper::WM_PAINT, &bitmap, &draw) == 1,
+            "embedded UI paints");
+      unsigned long long checksum = 0;
+      for (unsigned int v : bitmap.pixels) checksum += v;
+      check(checksum != 0, "embedded UI bitmap has content");
+      const auto layout = suite::embed::buildLayout(bitmap.w, bitmap.h);
+      const suite::embed::Cell* threshold = nullptr;
+      for (const auto& cell : layout.cells) {
+        if (cell.param == suite::P_COMP_THRESHOLD) { threshold = &cell; break; }
+      }
+      if (check(threshold != nullptr, "embedded strip lays out threshold")) {
+        double before = 0.0, after = 0.0;
+        params->get_value(plugin, suite::P_COMP_THRESHOLD, &before);
+        draw.mouse_x = static_cast<int>(threshold->x + threshold->w * 0.5);
+        draw.mouse_y = static_cast<int>(threshold->y + threshold->h * 0.5);
+        embed->inline_editor(plugin, reaper::WM_LBUTTONDOWN, nullptr, &draw);
+        draw.mouse_y -= 50;
+        embed->inline_editor(plugin, reaper::WM_MOUSEMOVE, nullptr, &draw);
+        embed->inline_editor(plugin, reaper::WM_LBUTTONUP, nullptr, &draw);
+        params->get_value(plugin, suite::P_COMP_THRESHOLD, &after);
+        check(after > before + 0.1, "embedded drag changes threshold");
+      }
+      // Any double-click on the embedded strip is consumed by the open-UI
+      // gesture (on X11 this opens the floating editor window).
+      draw.mouse_x = 85;
+      draw.mouse_y = 20;
+      check(embed->inline_editor(plugin, reaper::WM_LBUTTONDBLCLK, nullptr,
+                                 &draw) != 0,
+            "embedded double-click opens the full editor");
+    }
+  }
 
   // The editor resizes from its fit-to-screen size, preserving 1280:760.
   {

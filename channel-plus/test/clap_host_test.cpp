@@ -10,11 +10,31 @@
 #include <cstring>
 #include <vector>
 
+#include "clap/embedded_layout.hpp"
+#include "clap/reaper_embed.hpp"
 #include "params.hpp"
 
 namespace {
 
 int gFailures = 0;
+
+struct FakeBitmap : reaper::IBitmap {
+  int w = 0;
+  int h = 0;
+  std::vector<unsigned int> pixels;
+  FakeBitmap(int width, int height)
+      : w(width), h(height), pixels(static_cast<size_t>(w) * h, 0u) {}
+  unsigned int* getBits() override { return pixels.data(); }
+  int getWidth() override { return w; }
+  int getHeight() override { return h; }
+  int getRowSpan() override { return w; }
+  bool resize(int nw, int nh) override {
+    w = nw;
+    h = nh;
+    pixels.assign(static_cast<size_t>(w) * h, 0u);
+    return true;
+  }
+};
 
 uint32_t inSize(const clap_input_events_t*) { return 0; }
 const clap_event_header_t* inGet(const clap_input_events_t*, uint32_t) {
@@ -85,6 +105,72 @@ int main(int argc, char** argv) {
   if (check(params->count(plugin) == static_cast<uint32_t>(suite::P_COUNT),
             "parameter count")) {
     std::printf("parameters: %u\n", params->count(plugin));
+  }
+
+  // REAPER embedded TCP/MCP UI: paint into a LICE-like bitmap and drag the
+  // same compressor threshold knob the main panel uses.
+  const auto* embed = static_cast<const reaper::EmbedUI*>(
+      plugin->get_extension(plugin, reaper::kExtensionId));
+  if (check(embed != nullptr, "REAPER embedded UI extension")) {
+    check(embed->inline_editor(plugin, reaper::WM_IS_SUPPORTED, nullptr,
+                               nullptr) == 1,
+          "embedded UI supported");
+    check(embed->inline_editor(plugin, reaper::WM_NOBORDER, nullptr,
+                               nullptr) == 1,
+          "embedded UI borderless");
+    reaper::SizeHints hints{};
+    hints.flags = 2;  // MCP context
+    check(embed->inline_editor(plugin, reaper::WM_GETMINMAXINFO, nullptr,
+                               &hints) == 1,
+          "embedded UI size hints");
+    check(hints.preferred_aspect > 0 && hints.preferred_aspect <= 32768 &&
+              hints.min_width <= 72 && hints.min_height <= 64,
+          "embedded UI size hints request a tall strip without conflicting minimums");
+    const auto listLayout = suite::embed::buildLayout(76.0, 152.0);
+    check(listLayout.listMode && listLayout.height > 152.0,
+          "narrow mixer strip uses a scrollable single-column layout");
+
+    FakeBitmap bitmap(170, 680);
+    reaper::DrawInfo draw{};
+    draw.context = 2;  // MCP
+    draw.dpi = 256;
+    draw.width = bitmap.w;
+    draw.height = bitmap.h;
+    check(embed->inline_editor(plugin, reaper::WM_PAINT, &bitmap, &draw) == 1,
+          "embedded UI paints");
+    unsigned long long checksum = 0;
+    for (unsigned int v : bitmap.pixels) {
+      checksum += v;
+    }
+    check(checksum != 0, "embedded UI bitmap has content");
+
+    // Find the compressor threshold cell in the vertical strip layout and
+    // drag it upward, exactly like a mixer strip gesture.
+    const auto layout = suite::embed::buildLayout(bitmap.w, bitmap.h);
+    const suite::embed::Cell* threshold = nullptr;
+    for (const auto& cell : layout.cells) {
+      if (cell.param == suite::P_COMP_THRESHOLD) {
+        threshold = &cell;
+        break;
+      }
+    }
+    if (check(threshold != nullptr, "embedded strip lays out threshold")) {
+      double before = 0.0;
+      double after = 0.0;
+      params->get_value(plugin, suite::P_COMP_THRESHOLD, &before);
+      draw.mouse_x = static_cast<int>(threshold->x + threshold->w * 0.5);
+      draw.mouse_y = static_cast<int>(threshold->y + threshold->h * 0.5);
+      embed->inline_editor(plugin, reaper::WM_LBUTTONDOWN, nullptr, &draw);
+      draw.mouse_y -= 50;
+      embed->inline_editor(plugin, reaper::WM_MOUSEMOVE, nullptr, &draw);
+      embed->inline_editor(plugin, reaper::WM_LBUTTONUP, nullptr, &draw);
+      params->get_value(plugin, suite::P_COMP_THRESHOLD, &after);
+      check(after > before + 0.1, "embedded drag changes threshold");
+    }
+
+    draw.flags = reaper::kDrawInfoPaintOptional;
+    check(embed->inline_editor(plugin, reaper::WM_PAINT, &bitmap, &draw) == 1,
+          "embedded UI repaints after edit");
   }
 
   if (!check(plugin->activate(plugin, 48000.0, 1, 512), "activate")) {
