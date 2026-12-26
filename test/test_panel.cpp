@@ -464,15 +464,15 @@ int main() {
                    78.0 + 12.0, false);
     pm.pointerUp();
     pm.tick(sm, stm);
-    pm.pointerDown(sm, stm, 16.0 + 60.0 + 25.0, 110.0 + 262.0 + 11.0, false);
+    pm.pointerDown(sm, stm, 16.0 + 60.0, 110.0 + 46.0 + 12.0, false);
     pm.pointerUp();
     suite::peer::Slot& ms = strip.raw()->slot[slot];
     check(std::fabs(ms.param[1].request.load() - 1.0) < 1e-6,
           "summary EQ model pill steps to model 1");
     // The model control group in the summary EQ view maps to the packed
     // metadata slot (ssl_hf_gain), not the legacy raw index.
-    pm.pointerDown(sm, stm, 16.0 + 34.0, 110.0 + 84.0, false);
-    pm.pointerMove(sm, stm, 16.0 + 34.0, 110.0 + 64.0, false);
+    pm.pointerDown(sm, stm, 16.0 + 60.0, 110.0 + 250.0, false);
+    pm.pointerMove(sm, stm, 16.0 + 60.0, 110.0 + 230.0, false);
     pm.pointerUp();
     check(ms.param[3].request.load() > 0.55,
           "summary EQ band knob writes the active model control");
@@ -501,6 +501,76 @@ int main() {
     pm.pointerUp();
     check(std::fabs(ms.param[4].request.load() - 15.0) < 1e-6,
           "16-model picker pill cycles to model 15");
+    strip.unregisterSlot();
+  }
+
+
+  // EQ gain prioritisation: when a model group starts with frequency controls
+  // the summary EQ view still picks the dB gain controls for the bands.
+  {
+    suite::peer::Client strip;
+    const int slot = strip.registerSlot(7, "Creative Channel Suite", 5);
+    suite::peer::ParamMeta meta[5] = {};
+    std::snprintf(meta[0].symbol, sizeof(meta[0].symbol), "eq_type");
+    std::snprintf(meta[0].name, sizeof(meta[0].name), "EQ Model");
+    std::snprintf(meta[0].group, sizeof(meta[0].group), "EQ");
+    meta[0].min = 0.0f; meta[0].max = 9.0f;
+    meta[0].flags = suite::peer::kMetaStepped;
+    meta[0].labelCount = 1;
+    std::snprintf(meta[0].label[0], suite::peer::kLabelBytes, "Passive Program");
+    meta[0].labelValue[0] = 1.0f;
+    std::snprintf(meta[1].symbol, sizeof(meta[1].symbol), "pultec_low_freq");
+    std::snprintf(meta[1].name, sizeof(meta[1].name), "Low Frequency");
+    std::snprintf(meta[1].group, sizeof(meta[1].group), "Passive Program");
+    std::snprintf(meta[1].unit, sizeof(meta[1].unit), "hz");
+    meta[1].max = 3.0f; meta[1].flags = suite::peer::kMetaStepped;
+    std::snprintf(meta[2].symbol, sizeof(meta[2].symbol), "pultec_low_boost");
+    std::snprintf(meta[2].name, sizeof(meta[2].name), "Low Boost");
+    std::snprintf(meta[2].group, sizeof(meta[2].group), "Passive Program");
+    std::snprintf(meta[2].unit, sizeof(meta[2].unit), "db");
+    meta[2].max = 10.0f; meta[2].flags = suite::peer::kMetaStepped;
+    std::snprintf(meta[3].symbol, sizeof(meta[3].symbol), "pultec_high_boost");
+    std::snprintf(meta[3].name, sizeof(meta[3].name), "High Boost");
+    std::snprintf(meta[3].group, sizeof(meta[3].group), "Passive Program");
+    std::snprintf(meta[3].unit, sizeof(meta[3].unit), "db");
+    meta[3].max = 10.0f; meta[3].flags = suite::peer::kMetaStepped;
+    std::snprintf(meta[4].symbol, sizeof(meta[4].symbol), "pultec_high_cut");
+    std::snprintf(meta[4].name, sizeof(meta[4].name), "High Atten");
+    std::snprintf(meta[4].group, sizeof(meta[4].group), "Passive Program");
+    std::snprintf(meta[4].unit, sizeof(meta[4].unit), "db");
+    meta[4].max = 10.0f; meta[4].flags = suite::peer::kMetaStepped;
+    strip.publishMeta(meta, 5);
+    strip.publish(0, 1.0);
+    strip.publishText(0, "Passive Program");
+    strip.publishText(2, "0 dB");
+    strip.publishText(3, "0 dB");
+    strip.publishText(4, "0 dB");
+    suite::Shared sp;
+    sp.set(suite::P_BUS, 7.0);
+    suite::PanelState stp;
+    suite::Panel pp;
+    pp.tick(sp, stp);
+    const double viewW = (980.0 - 48.0 - 5.0 * 8.0) / 6.0;
+    pp.pointerDown(sp, stp, 48.0 + 2.0 * (viewW + 8.0) + viewW * 0.5,
+                   78.0 + 12.0, false);
+    pp.pointerUp();
+    pp.tick(sp, stp);
+    suite::peer::Slot& ps = strip.raw()->slot[slot];
+    const double freqBefore = ps.param[1].request.load();
+    const double lowBefore = ps.param[2].request.load();
+    const double highBefore = ps.param[3].request.load();
+    // Gain knobs are shown for the correct bands, not the frequency control.
+    pp.pointerDown(sp, stp, 16.0 + 34.0, 110.0 + 250.0, false);
+    pp.pointerMove(sp, stp, 16.0 + 34.0, 110.0 + 230.0, false);
+    pp.pointerUp();
+    check(ps.param[2].request.load() > lowBefore + 0.5 &&
+              ps.param[1].request.load() == freqBefore,
+          "EQ summary picks the low band gain, not frequency");
+    pp.pointerDown(sp, stp, 16.0 + 86.0, 110.0 + 250.0, false);
+    pp.pointerMove(sp, stp, 16.0 + 86.0, 110.0 + 230.0, false);
+    pp.pointerUp();
+    check(ps.param[3].request.load() > highBefore + 0.5,
+          "EQ summary picks the high band gain");
     strip.unregisterSlot();
   }
 

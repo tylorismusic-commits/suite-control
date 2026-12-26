@@ -140,6 +140,8 @@ private:
   void layout(const Shared& shared, const PanelState& state);
   void text(cairo_t* cr, const char* s, double x, double y, double size,
             int align, double r, double g, double b) const;
+  std::string fitLabel(cairo_t* cr, const std::string& s, double maxW,
+                       double* size) const;
   void knob(cairo_t* cr, const Widget& w, double value, const char* readout,
             int palette) const;
   void pill(cairo_t* cr, const Widget& w, const char* label, bool on) const;

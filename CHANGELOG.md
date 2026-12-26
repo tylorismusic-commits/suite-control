@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Summary strip EQ/DYN views now hide the per-channel IN/OUT meters (still
+  shown on MIX/INPUT/OUT) and use the freed height for model-mapped controls,
+  keeping the GR meter and MUTE/SOLO buttons visible.  EQ views select the
+  dB gain controls for the active model's bands (Pultec boost/atten, SSL
+  LF/LMF/HMF/HF, AIR sub/40/160/650/2.5k/air, Graphic 10 six sampled bands,
+  Parallel Passive band gains, Focus/Channel EQ bands etc.) instead of
+  arbitrary frequency/Q controls; DYN views show the compressor model
+  selector and up to six compressor controls plus gate threshold/release.
+  Model-name pills span the full strip width, pill/knob text auto-fits, and
+  second-row toggle labels have more clearance from the first row.
 - Channel detail pages and summary views are now metadata-driven for every
   strip that publishes `ParamMeta` (Suite Channel Plus, Suite Channel Focus
   and Creative Channel Suite).  The EQ page shows the active plugin's real EQ

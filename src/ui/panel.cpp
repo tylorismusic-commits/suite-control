@@ -505,6 +505,34 @@ void Panel::text(cairo_t* cr, const char* s, double x, double y, double size,
   cairo_show_text(cr, s);
 }
 
+std::string Panel::fitLabel(cairo_t* cr, const std::string& s, double maxW,
+                            double* size) const {
+  if (!size || maxW <= 0.0) return s;
+  cairo_set_font_face(cr, font_);
+  double sz = *size;
+  cairo_text_extents_t ext{};
+  for (;;) {
+    cairo_set_font_size(cr, sz);
+    cairo_text_extents(cr, s.c_str(), &ext);
+    if (ext.width <= maxW || sz <= 6.2) break;
+    sz = std::max(6.2, sz * 0.93);
+  }
+  std::string out = s;
+  if (ext.width > maxW) {
+    while (out.size() > 1) {
+      out.pop_back();
+      const std::string trial = out + "\u2026";
+      cairo_text_extents(cr, trial.c_str(), &ext);
+      if (ext.width <= maxW) {
+        out = trial;
+        break;
+      }
+    }
+  }
+  *size = sz;
+  return out;
+}
+
 int Panel::visibleCount() const {
   int n = 0;
   for (int i = 0; i < hub_.size(); ++i) {
@@ -1275,57 +1303,239 @@ void Panel::layoutBus(const Shared& shared, const PanelState& state) {
           mknob("lpf", x + 86, kStripTop + 192, 21, "LPF", 5);
           mpill("power", x + 12, kStripTop + 262, 50, 22, "POWER");
           mpill("polarity", x + 66, kStripTop + 262, 40, 22, "POL");
-          mpill("color_model", x + 20, kStripTop + 294, 80, 22, "COLOUR");
+          mpill("color_model", x + 20, kStripTop + 304, 80, 22, "COLOUR");
           break;
-        case 2: {  // eq: model/slope selector + active model's band gains
-          mpill("eq_in", x + 10, kStripTop + 262, 46, 22, "EQ IN");
-          mpill("eq_type", x + 60, kStripTop + 262, 50, 22, "TYPE");
-          mpill("lf_bell", x + 10, kStripTop + 294, 46, 22, "LF BELL");
-          mpill("hf_bell", x + 60, kStripTop + 294, 50, 22, "HF BELL");
-          std::vector<int> eqKnobs;
+        case 2: {  // eq: active model selector, toggles and band gains
+          const int typeSlot = metaSlot("eq_type");
+          char modelName[32] = {};
+          if (typeSlot >= 0) {
+            hub_.text(i, typeSlot, modelName, sizeof(modelName));
+          }
+          if (typeSlot >= 0) {
+            Widget b;
+            b.kind = Kind::InsertPill;
+            b.index = i;
+            b.plus = typeSlot;
+            b.x = x + 6.0;
+            b.y = kStripTop + 46.0;
+            b.w = 108.0;
+            b.h = 24.0;
+            b.label = "EQ MODEL";
+            widgets_.push_back(b);
+          }
+          // Toggles: EQ IN + model-specific bell/shelf/x3 switches (up to 4).
+          std::vector<int> toggleSlots;
+          const int eqIn = metaSlot("eq_in");
+          if (eqIn >= 0) toggleSlots.push_back(eqIn);
+          auto addToggle = [&](int slot) {
+            if (slot < 0 || toggleSlots.size() >= 4) return;
+            for (int t : toggleSlots) if (t == slot) return;
+            toggleSlots.push_back(slot);
+          };
+          addToggle(metaSlot("lf_bell"));
+          addToggle(metaSlot("hf_bell"));
+          if (modelName[0]) {
+            const uint32_t pc = hub_.paramCount(i);
+            for (uint32_t p = 0; p < pc && toggleSlots.size() < 4; ++p) {
+              const peer::ParamMeta& m = hub_.meta(i, static_cast<int>(p));
+              if (m.flags & peer::kMetaHidden) continue;
+              if (std::strcmp(m.group, modelName) != 0) continue;
+              if (!(m.flags & peer::kMetaToggle)) continue;
+              const std::string nm = m.name;
+              if (nm.find("Bell") == std::string::npos &&
+                  nm.find("Shelf") == std::string::npos &&
+                  nm.find("Hi-Q") == std::string::npos &&
+                  nm.find("x3") == std::string::npos &&
+                  nm.find("/3") == std::string::npos &&
+                  nm.find("All") == std::string::npos &&
+                  nm.find("Transformer") == std::string::npos) {
+                continue;
+              }
+              addToggle(static_cast<int>(p));
+            }
+          }
+          static const double px[4] = {10.0, 62.0, 10.0, 62.0};
+          static const double py[4] = {90.0, 90.0, 140.0, 140.0};
+          for (size_t j = 0; j < toggleSlots.size() && j < 4; ++j) {
+            const peer::ParamMeta& m =
+                hub_.meta(i, toggleSlots[j]);
+            Widget b;
+            b.kind = Kind::InsertPill;
+            b.index = i;
+            b.plus = toggleSlots[j];
+            b.x = x + px[j];
+            b.y = kStripTop + py[j];
+            b.w = 48.0;
+            b.h = 22.0;
+            b.label = toggleSlots[j] == eqIn ? "EQ IN" : m.name;
+            widgets_.push_back(b);
+          }
+          // Pick gain controls for the correct bands.
+          std::vector<int> gains;
           const char* bandSyms[4] = {"lf_gain", "lm_gain", "hm_gain",
                                      "hf_gain"};
           for (const char* sym : bandSyms) {
             const int slot = metaSlot(sym);
-            if (slot >= 0) eqKnobs.push_back(slot);
+            if (slot >= 0) gains.push_back(slot);
           }
-          if (eqKnobs.size() < 4) {
-            eqKnobs.clear();
-            const int typeSlot = metaSlot("eq_type");
-            char modelName[32] = {};
-            if (typeSlot >= 0) hub_.text(i, typeSlot, modelName, sizeof(modelName));
+          if (gains.size() < 3 && modelName[0]) {
+            std::vector<int> groupKnobs;
             const uint32_t pc = hub_.paramCount(i);
-            for (uint32_t p = 0; p < pc && eqKnobs.size() < 4; ++p) {
+            for (uint32_t p = 0; p < pc; ++p) {
               const peer::ParamMeta& m = hub_.meta(i, static_cast<int>(p));
               if (m.flags & peer::kMetaHidden) continue;
               if (metaIsPill(m)) continue;
-              if (modelName[0] && std::strcmp(m.group, modelName) != 0) continue;
-              if (!modelName[0]) continue;
-              eqKnobs.push_back(static_cast<int>(p));
+              if (std::strcmp(m.group, modelName) != 0) continue;
+              if (std::strstr(m.symbol, "gain") != nullptr ||
+                  std::strstr(m.name, "Gain") != nullptr ||
+                  std::string(m.unit) == "db" || std::string(m.unit) == "dB") {
+                groupKnobs.push_back(static_cast<int>(p));
+              }
             }
+            if (groupKnobs.empty()) {
+              for (uint32_t p = 0; p < pc; ++p) {
+                const peer::ParamMeta& m = hub_.meta(i, static_cast<int>(p));
+                if (m.flags & peer::kMetaHidden) continue;
+                if (metaIsPill(m)) continue;
+                if (std::strcmp(m.group, modelName) != 0) continue;
+                groupKnobs.push_back(static_cast<int>(p));
+              }
+            }
+            gains = groupKnobs;
           }
-          static const char* kBandLabels[4] = {"LF", "LMF", "HMF", "HF"};
-          static const double kx[4] = {34.0, 86.0, 34.0, 86.0};
-          static const double ky[4] = {84.0, 84.0, 192.0, 192.0};
-          static const int kpal[4] = {1, 0, 3, 2};
-          for (size_t j = 0; j < eqKnobs.size() && j < 4; ++j) {
-            const peer::ParamMeta& m = hub_.meta(i, eqKnobs[j]);
-            mknob("", x + kx[j], kStripTop + ky[j], 21, m.name, kpal[j],
-                  eqKnobs[j]);
+          if (gains.size() > 6) {
+            std::vector<int> sampled;
+            const int n = static_cast<int>(gains.size());
+            for (int k = 0; k < 6; ++k) {
+              const int idx = static_cast<int>(
+                  std::lround(k * (n - 1) / 5.0));
+              if (sampled.empty() || sampled.back() != gains[idx]) {
+                sampled.push_back(gains[idx]);
+              }
+            }
+            gains = sampled;
           }
-          (void)kBandLabels;
+          const int n = static_cast<int>(gains.size());
+          const bool compact = n > 4;
+          const double r = compact ? 18.0 : 21.0;
+          for (int j = 0; j < n; ++j) {
+            const peer::ParamMeta& m = hub_.meta(i, gains[j]);
+            const bool second = (j % 2) == 1;
+            const int row = j / 2;
+            double cx = second ? x + 86.0 : x + 34.0;
+            if (!second && j == n - 1 && !compact) cx = x + 60.0;
+            const double cy =
+                compact ? kStripTop + 205.0 + row * 95.0
+                        : kStripTop + 250.0 + row * 110.0;
+            Widget k;
+            k.kind = Kind::InsertKnob;
+            k.index = i;
+            k.plus = gains[j];
+            k.x = cx;
+            k.y = cy;
+            k.r = r;
+            k.label = m.name;
+            k.palette = static_cast<int>((j + 1) % 4);
+            widgets_.push_back(k);
+          }
           break;
         }
-        case 3:  // dynamics
-          mknob("comp_threshold", x + 34, kStripTop + 84, 21, "THRESH", 0);
-          mknob("comp_makeup", x + 86, kStripTop + 84, 21, "MAKEUP", 0);
-          mknob("gate_threshold", x + 34, kStripTop + 192, 21, "GATE THR", 3);
-          mknob("gate_release", x + 86, kStripTop + 192, 21, "GATE REL", 3);
-          mpill("comp_in", x + 10, kStripTop + 262, 46, 22, "COMP");
-          mpill("comp_auto", x + 60, kStripTop + 262, 50, 22, "AUTO");
-          mpill("gate_in", x + 10, kStripTop + 294, 46, 22, "GATE");
-          mpill("gate_fast", x + 60, kStripTop + 294, 50, 22, "F.ATK");
+        case 3: {  // dynamics: model selector, comp/gate controls
+          int modelSlot = metaSlot("comp_model");
+          if (modelSlot < 0) modelSlot = metaSlot("comp_type");
+          if (modelSlot >= 0) {
+            Widget b;
+            b.kind = Kind::InsertPill;
+            b.index = i;
+            b.plus = modelSlot;
+            b.x = x + 6.0;
+            b.y = kStripTop + 46.0;
+            b.w = 108.0;
+            b.h = 24.0;
+            b.r = 0.0;
+            b.label = "COMP MODEL";
+            widgets_.push_back(b);
+          }
+          const char* toggleSyms[4] = {"comp_in", "comp_auto", "gate_in",
+                                       "gate_fast"};
+          const char* toggleLabels[4] = {"COMP IN", "AUTO", "GATE",
+                                         "F.ATK"};
+          static const double tx[4] = {10.0, 62.0, 10.0, 62.0};
+          static const double ty[4] = {90.0, 90.0, 140.0, 140.0};
+          for (int j = 0; j < 4; ++j) {
+            const int slot = metaSlot(toggleSyms[j]);
+            if (slot < 0) continue;
+            Widget b;
+            b.kind = Kind::InsertPill;
+            b.index = i;
+            b.plus = slot;
+            b.x = x + tx[j];
+            b.y = kStripTop + ty[j];
+            b.w = 48.0;
+            b.h = 22.0;
+            b.label = toggleLabels[j];
+            widgets_.push_back(b);
+          }
+          const struct { const char* sym; const char* shortLabel; } compOrder[] = {
+              {"comp_threshold", "THRESH"}, {"c4c_threshold", "THRESH"},
+              {"comp_ratio", "RATIO"},      {"c4c_ratio", "RATIO"},
+              {"comp_attack", "ATTACK"},    {"comp_release", "RELEASE"},
+              {"c4c_release", "RELEASE"},   {"comp_makeup", "MAKEUP"},
+              {"comp_mix", "MIX"},          {"comp_input", "INPUT"},
+              {"comp_output", "OUTPUT"},    {"comp_knee", "KNEE"},
+              {"comp_distortion", "DIST"},  {"comp_sc_hpf", "SC HPF"},
+              {"comp_beef", "BEEF"},        {"comp_air", "AIR"}};
+          std::vector<int> knobs;
+          std::vector<const char*> labels;
+          auto addKnob = [&](int slot, const char* label) {
+            if (slot < 0 || knobs.size() >= 8) return;
+            for (int k : knobs) if (k == slot) return;
+            for (const char* existing : labels) {
+              if (std::strcmp(existing, label) == 0) return;
+            }
+            knobs.push_back(slot);
+            labels.push_back(label);
+          };
+          for (const auto& co : compOrder) {
+            if (knobs.size() >= 6) break;
+            addKnob(metaSlot(co.sym), co.shortLabel);
+          }
+          addKnob(metaSlot("gate_threshold"), "G THR");
+          addKnob(metaSlot("gate_release"), "G REL");
+          if (knobs.size() < 4) {
+            addKnob(metaSlot("gate_range"), "RANGE");
+            addKnob(metaSlot("gate_hold"), "HOLD");
+          }
+          const int n = static_cast<int>(knobs.size());
+          const bool compact = n > 4;
+          const double r = compact ? 17.0 : 21.0;
+          const int rows = (n + 1) / 2;
+          const double firstY = compact ? 208.0 : 250.0;
+          const double lastY = compact ? 452.0 : 360.0;
+          for (int j = 0; j < n; ++j) {
+            const bool second = (j % 2) == 1;
+            const int row = j / 2;
+            double cx = second ? x + 86.0 : x + 34.0;
+            if (!second && j == n - 1 && !compact) cx = x + 60.0;
+            double cy;
+            if (rows <= 1) cy = kStripTop + firstY;
+            else {
+              cy = kStripTop + firstY +
+                   row * (lastY - firstY) / std::max(1, rows - 1);
+            }
+            Widget k;
+            k.kind = Kind::InsertKnob;
+            k.index = i;
+            k.plus = knobs[j];
+            k.x = cx;
+            k.y = cy;
+            k.r = r;
+            k.label = labels[static_cast<size_t>(j)];
+            k.palette = static_cast<int>((j + 1) % 4);
+            widgets_.push_back(k);
+          }
           break;
+        }
         default: {  // output fader with the four insert slots above it
           for (int slot = 1; slot <= 4; ++slot) {
             Widget c;
@@ -2481,11 +2691,19 @@ void Panel::knob(cairo_t* cr, const Widget& w, double value,
   cairo_stroke(cr);
 
   if (readout && readout[0]) {
-    text(cr, readout, cx, cy - r - 7.0, 8.5, 1, kLegend.r, kLegend.g,
+    double fs = 8.5;
+    const std::string ro =
+        fitLabel(cr, readout, std::max(34.0, r * 3.2), &fs);
+    text(cr, ro.c_str(), cx, cy - r - 7.0, fs, 1, kLegend.r, kLegend.g,
          kLegend.b);
   }
-  text(cr, w.label, cx, cy + r + 13.0, 9.0, 1, kLegend.r, kLegend.g,
-       kLegend.b);
+  {
+    double fs = 9.0;
+    const std::string lab =
+        fitLabel(cr, w.label ? w.label : "", std::max(34.0, r * 3.2), &fs);
+    text(cr, lab.c_str(), cx, cy + r + 13.0, fs, 1, kLegend.r, kLegend.g,
+         kLegend.b);
+  }
 }
 
 void Panel::fader(cairo_t* cr, const Widget& w, double value) const {
@@ -2549,8 +2767,10 @@ void Panel::pill(cairo_t* cr, const Widget& w, const char* label,
   roundRect(cr, w.x + 0.5, w.y + 0.5, w.w - 1.0, w.h - 1.0, 5);
   cairo_stroke(cr);
   const Rgb tc = on ? Rgb{1, 1, 1} : kBtnText;
-  text(cr, label, w.x + w.w * 0.5, w.y + w.h * 0.5 + 3.5, 8.5, 1, tc.r, tc.g,
-       tc.b);
+  double fs = 8.5;
+  const std::string shown = fitLabel(cr, label ? label : "", w.w - 8.0, &fs);
+  text(cr, shown.c_str(), w.x + w.w * 0.5, w.y + w.h * 0.5 + 3.5, fs, 1,
+       tc.r, tc.g, tc.b);
 }
 
 void Panel::meter(cairo_t* cr, double x, double y, double w, double h,
@@ -3163,6 +3383,12 @@ void Panel::drawBusPage(cairo_t* cr, const Shared& shared,
       meter(cr, x + 96, kStripTop + 96, 16, 366, outL, outR);
       text(cr, "OUT", x + 104, kStripTop + 478, 7.0, 1, kLegendDim.r,
            kLegendDim.g, kLegendDim.b);
+    } else if (view_ == 2 || view_ == 3) {
+      // EQ and DYN pages use the space of the per-channel IN/OUT meters for
+      // model controls; keep the gain-reduction meter and mute/solo visible.
+      grMeter(cr, x + 8, kStripTop + 516, 104, 8, gr);
+      text(cr, "GR", x + 8, kStripTop + 540, 7.0, 0, kLegendDim.r,
+           kLegendDim.g, kLegendDim.b);
     } else {
       meter(cr, x + 8, kStripTop + 336, 44, 160, inL, inR);
       meter(cr, x + 68, kStripTop + 336, 44, 160, outL, outR);
@@ -3376,7 +3602,9 @@ void Panel::drawMetaWidget(cairo_t* cr, const Widget& w) {
                       sizeof(readout));
     }
     const char* label = w.label && w.label[0] ? w.label : m.name;
-    text(cr, label, w.x + w.w * 0.5, w.y - 6.0, 8.0, 1, kLegend.r,
+    double lfs = 8.0;
+    const std::string ltxt = fitLabel(cr, label, w.w + 8.0, &lfs);
+    text(cr, ltxt.c_str(), w.x + w.w * 0.5, w.y - 6.0, lfs, 1, kLegend.r,
          kLegend.g, kLegend.b);
     pill(cr, w, readout, true);
   }
