@@ -103,6 +103,22 @@ int main(int argc, char** argv) {
   }
   if (!check(slot >= 0, "strip instance registers a slot")) return 1;
 
+  // Metadata + formatted readout let Suite Control render the strip
+  // generically.
+  std::this_thread::sleep_for(std::chrono::milliseconds(120));
+  check(seg->slot[slot].metaReady.load() > 0, "strip publishes param metadata");
+  check(std::strcmp(seg->slot[slot].meta[1].symbol, "input") == 0,
+        "metadata describes the input parameter");
+  suite::peer::Hub hub;
+  hub.refresh();
+  int hubEntry = -1;
+  for (int i = 0; i < hub.size(); ++i) {
+    if (std::strcmp(hub.name(i), expectedName) == 0) hubEntry = i;
+  }
+  char readout[suite::peer::kDisplayBytes] = {};
+  if (hubEntry >= 0) hub.text(hubEntry, 1, readout, sizeof(readout));
+  check(readout[0] != '\0', "strip publishes formatted readout text");
+
   // The surface writes INPUT; the plug-in must adopt it.
   suite::peer::Client::writeRemote(seg->slot[slot], 1, 0.91);
   // The peer timer thread adopts remote writes; give it a cycle.

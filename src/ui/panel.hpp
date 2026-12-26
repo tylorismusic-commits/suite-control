@@ -157,6 +157,9 @@ private:
   void openPicker(int strip, int slot);
   void layoutPicker();
   void layoutInsertPage();
+  void layoutChannelMeta();
+  void drawMetaWidget(cairo_t* cr, const Widget& w);
+  int metaSymbol(int entry, const char* symbol) const;
   void drawInsertPage(cairo_t* cr, const Shared& shared);
   void drawInsertCurve(cairo_t* cr, int entry);
   void drawPicker(cairo_t* cr);

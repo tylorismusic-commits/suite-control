@@ -148,6 +148,8 @@ void activate(LV2_Handle handle) {
   if (slot >= 0) {
     p->peerRegistered = true;
     p->slotIndex = slot;
+    suite::peer::publishParamMeta(p->peer, suite::kParamSpecs,
+                                  suite::P_COUNT);
   }
   if (p->latency) {
     *p->latency = static_cast<float>(p->engine.latencySamples());
@@ -191,7 +193,11 @@ void activate(LV2_Handle handle) {
             }
           }
           for (uint32_t i = 0; i < suite::P_COUNT; ++i) {
-            p->peer.publish(static_cast<int>(i), p->shared.get(i));
+            const double value = p->shared.get(i);
+            p->peer.publish(static_cast<int>(i), value);
+            p->peer.publishText(
+                static_cast<int>(i),
+                suite::formatParamValue(i, value).c_str());
           }
           p->peer.setBus(
               static_cast<uint32_t>(p->shared.get(suite::P_BUS) + 0.5));

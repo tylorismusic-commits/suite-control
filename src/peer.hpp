@@ -849,4 +849,37 @@ public:
 
 #endif
 
+template <typename SpecTable>
+inline void publishParamMeta(Client& client, const SpecTable& specs,
+                             uint32_t count) noexcept {
+  ParamMeta meta[kMaxParams] = {};
+  const uint32_t n = std::min<uint32_t>(count, kMaxParams);
+  for (uint32_t i = 0; i < n; ++i) {
+    const auto& sp = specs[i];
+    ParamMeta& m = meta[i];
+    std::snprintf(m.symbol, sizeof(m.symbol), "%s",
+                  sp.symbol ? sp.symbol : "");
+    std::snprintf(m.name, sizeof(m.name), "%s", sp.name ? sp.name : "");
+    std::snprintf(m.group, sizeof(m.group), "%s",
+                  sp.module ? sp.module : "");
+    std::snprintf(m.unit, sizeof(m.unit), "%s", sp.unit ? sp.unit : "");
+    m.min = static_cast<float>(sp.min);
+    m.max = static_cast<float>(sp.max);
+    m.def = static_cast<float>(sp.def);
+    uint32_t flags = 0;
+    if (sp.stepped) flags |= kMetaStepped;
+    if (sp.toggled) flags |= kMetaToggle;
+    if (sp.hidden) flags |= kMetaHidden;
+    m.flags = flags;
+    const int lc = std::min<int>(sp.labels.count, kMaxLabels);
+    m.labelCount = static_cast<uint32_t>(lc);
+    for (int k = 0; k < lc; ++k) {
+      std::snprintf(m.label[k], kLabelBytes, "%s",
+                    sp.labels.names[k] ? sp.labels.names[k] : "");
+      m.labelValue[k] = static_cast<float>(k);
+    }
+  }
+  client.publishMeta(meta, n);
+}
+
 } // namespace suite::peer

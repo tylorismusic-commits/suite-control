@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Channel detail pages and summary views are now metadata-driven for every
+  strip that publishes `ParamMeta` (Suite Channel Plus, Suite Channel Focus
+  and Creative Channel Suite).  The EQ page shows the active plugin's real EQ
+  model selector and its band controls instead of a fixed Brown/Black toggle
+  and fixed Plus indices: Creative Channel's EQ Model pill cycles all 10
+  models (no longer toggling between Graphic 10 and Passive Program) and the
+  band knobs edit the selected model (Pultec, SSL-style, AIR, Focus etc.).
+  Focus strips get their own EQ slope (ISA/Wide), range labels and readouts.
+  Detailed views scroll with the wheel and cycle stepped/enum controls.
+- Suite Channel Plus, Suite Channel Focus and Creative Channel now publish
+  parameter metadata and owner-formatted readout text over the peer bus.
+  Creative Channel packs its currently visible controls (at most ~80 of 245)
+  into the 128 peer slots and republishes metadata when a model changes.
 - Insert picker is now track-scoped: Suite Channel Plus/Focus, Comp Suite,
   Space Suite, Common Sense EQ, EQ Suite and Creative Channel publish the
   host's CLAP track identity (`clap.track-info/1`) over the peer bus, and the

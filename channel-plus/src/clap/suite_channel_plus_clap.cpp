@@ -978,11 +978,19 @@ bool pluginActivate(const clap_plugin_t* p, double sampleRate, uint32_t,
                            kPluginName, P_COUNT) >= 0) {
     s->peerRegistered = true;
     s->peer.setTrackIdentity(s->hostTrack.name, s->hostTrack.key);
+    suite::peer::publishParamMeta(s->peer, kParamSpecs, P_COUNT);
   }
   if (!s->peerRun.exchange(true)) {
     s->peerThread = std::thread([s] {
+      int trackTicks = 0;
       while (s->peerRun.load(std::memory_order_relaxed)) {
         if (s->peerRegistered) {
+          if (++trackTicks >= 25) {
+            trackTicks = 0;
+            if (s->host && s->host->request_callback) {
+              s->host->request_callback(s->host);
+            }
+          }
           // Adopt remote writes *before* publishing, so we never overwrite a
           // newer value with a stale one.
           for (uint32_t i = 0; i < P_COUNT; ++i) {
@@ -993,7 +1001,11 @@ bool pluginActivate(const clap_plugin_t* p, double sampleRate, uint32_t,
             }
           }
           for (uint32_t i = 0; i < P_COUNT; ++i) {
-            s->peer.publish(static_cast<int>(i), s->shared.get(i));
+            const double value = s->shared.get(i);
+            s->peer.publish(static_cast<int>(i), value);
+            s->peer.publishText(
+                static_cast<int>(i),
+                formatParamValue(i, value).c_str());
           }
           s->peer.setBus(
               static_cast<uint32_t>(s->shared.get(P_BUS) + 0.5));
@@ -1150,6 +1162,10 @@ const void* pluginGetExtension(const clap_plugin_t*, const char* id) {
 
 void pluginOnMainThread(const clap_plugin_t* p) {
   Plugin* s = self(p);
+  s->hostTrack = suite::queryHostTrack(s->host);
+  if (s->peerRegistered) {
+    s->peer.setTrackIdentity(s->hostTrack.name, s->hostTrack.key);
+  }
   if (!s->rescanQueued.exchange(false, std::memory_order_relaxed)) {
     return;
   }

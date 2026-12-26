@@ -418,6 +418,14 @@ If you need true host mute/solo, use the host. The Suite Control buttons are a c
 
 Click a strip's name button to open it. The view row is replaced by a **‹ MIX BUS** back button, the channel name, and tabs for **CHANNEL** plus any linked inserts.
 
+The channel page adapts to the selected plug-in from the metadata it publishes:
+
+- **Suite Channel Plus** shows the fixed-input console strip described in 7.1–7.6 below.
+- **Suite Channel Focus** shows its own EQ slope selector (ISA / Wide), Focus EQ bands, de-esser/THD and extra filters with the correct ranges and readouts.
+- **Creative Channel Suite** shows its packed visible controls: choose any of the 16 colour models, 12 compressors and 10 EQ models, and the page reflows to the active models' controls (for example Pultec boost/cut/frequency, SSL/4k band controls, AIR EQ bands). The **EQ Model** pill cycles all ten models; it does not toggle between two modules. Scroll the page with the mouse wheel when the active strip has more controls than fit on screen.
+
+The section reference below describes the original Suite Channel Plus layout; the equivalent Focus and Creative Channel controls use the same positions and interaction model.
+
 ## 7.1 INPUT / COLOUR
 
 | Control | What it does |

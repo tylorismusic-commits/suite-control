@@ -415,6 +415,47 @@ bool isDefaultName(const char* name) {
   return !name || name[0] == '\0' || std::strcmp(name, "Suite Channel Plus") == 0;
 }
 
+bool metaIsPill(const suite::peer::ParamMeta& m) {
+  if (m.flags & suite::peer::kMetaHidden) return false;
+  if (m.flags & suite::peer::kMetaToggle) return true;
+  if (m.labelCount > 0) return true;
+  if ((m.flags & suite::peer::kMetaStepped) &&
+      std::strstr(m.symbol, "_model") != nullptr) {
+    return true;  // e.g. colour model selector without room for 16 labels
+  }
+  return false;
+}
+
+// Natural-value cycling for stepped metadata pills, used for pills without
+// label tables (colour model selector) and for owner-formatted combos.
+double nextMetaPillValue(const suite::peer::ParamMeta& m, double current,
+                         int direction) {
+  const double lo = m.min;
+  const double hi = m.max;
+  if (m.labelCount > 0) {
+    int idx = 0;
+    for (uint32_t i = 0; i < m.labelCount; ++i) {
+      if (std::fabs(m.labelValue[i] - current) <
+          std::fabs(m.labelValue[idx] - current)) {
+        idx = static_cast<int>(i);
+      }
+    }
+    int next = idx + (direction > 0 ? 1 : -1);
+    if (next < 0) next = static_cast<int>(m.labelCount) - 1;
+    if (next >= static_cast<int>(m.labelCount)) next = 0;
+    return m.labelValue[next];
+  }
+  if (m.flags & suite::peer::kMetaToggle) {
+    return current > 0.5 ? 0.0 : 1.0;
+  }
+  const double span = std::max(1.0, std::round(hi - lo));
+  const int steps = static_cast<int>(span) + 1;
+  int idx = static_cast<int>(std::lround(current - lo));
+  idx = (idx % steps + steps) % steps;
+  idx = (idx + (direction > 0 ? 1 : -1) + steps) % steps;
+  return lo + static_cast<double>(idx);
+}
+
 
 } // namespace
 
@@ -570,6 +611,114 @@ void Panel::writeInsert(int entry, uint32_t param, double normalised) {
     v = m.min * std::pow(m.max / m.min, clamp01(normalised));
   }
   hub_.write(entry, static_cast<int>(param), v);
+}
+
+int Panel::metaSymbol(int entry, const char* symbol) const {
+  if (entry < 0 || entry >= hub_.size() || !symbol) return -1;
+  const uint32_t count = hub_.paramCount(entry);
+  for (uint32_t p = 0; p < count; ++p) {
+    const peer::ParamMeta& m = hub_.meta(entry, static_cast<int>(p));
+    if (m.flags & peer::kMetaHidden) continue;
+    if (std::strcmp(m.symbol, symbol) == 0) return static_cast<int>(p);
+  }
+  return -1;
+}
+
+void Panel::layoutChannelMeta() {
+  const int entry = detail_;
+  if (entry < 0 || entry >= hub_.size()) return;
+  const uint32_t count = hub_.paramCount(entry);
+  std::vector<uint32_t> order;
+  std::vector<std::string> groups;
+  for (uint32_t p = 0; p < count; ++p) {
+    const peer::ParamMeta& m = hub_.meta(entry, static_cast<int>(p));
+    if (m.flags & peer::kMetaHidden) continue;
+    const std::string group = m.group[0] ? m.group : "Parameters";
+    if (std::find(groups.begin(), groups.end(), group) == groups.end()) {
+      groups.push_back(group);
+    }
+    order.push_back(p);
+  }
+  auto groupIndex = [&](const peer::ParamMeta& m) {
+    const std::string group = m.group[0] ? m.group : "Parameters";
+    return static_cast<int>(
+        std::find(groups.begin(), groups.end(), group) - groups.begin());
+  };
+  std::stable_sort(order.begin(), order.end(),
+                   [&](uint32_t a, uint32_t b) {
+                     return groupIndex(hub_.meta(entry, static_cast<int>(a))) <
+                            groupIndex(hub_.meta(entry, static_cast<int>(b)));
+                   });
+  insertCurve_ = false;
+  insertGr_ = false;
+  constexpr int kCols = 7;
+  constexpr int visibleRows = 8;
+  const double x0 = 56.0;
+  const double y0 = 150.0;
+  const double rowH = 74.0;
+  const double headerW = 118.0, cellW = 142.0;
+  struct Placement { uint32_t param; int row; int col; int palette; };
+  std::vector<Placement> places;
+  struct Header { std::string text; int row; };
+  std::vector<Header> headers;
+  int row = -1;
+  int col = 0;
+  int palette = -1;
+  std::string current;
+  for (uint32_t p : order) {
+    const peer::ParamMeta& m = hub_.meta(entry, static_cast<int>(p));
+    const std::string group = m.group[0] ? m.group : "Parameters";
+    if (group != current) {
+      current = group;
+      ++row;
+      col = 0;
+      ++palette;
+      headers.push_back({group, row});
+    } else if (col == kCols) {
+      ++row;
+      col = 0;
+    }
+    places.push_back({p, row, col, palette % 5});
+    ++col;
+  }
+  insertMaxScroll_ = std::max(0, row + 1 - visibleRows);
+  insertScroll_ = std::clamp(insertScroll_, 0, insertMaxScroll_);
+  for (const Header& h : headers) {
+    const int visible = h.row - insertScroll_;
+    if (visible < 0 || visible >= visibleRows) continue;
+    insertHeaders_.push_back({h.text, x0, y0 + visible * rowH + 34.0});
+  }
+  for (const Placement& pl : places) {
+    const int visible = pl.row - insertScroll_;
+    if (visible < 0 || visible >= visibleRows) continue;
+    const peer::ParamMeta& m = hub_.meta(entry, static_cast<int>(pl.param));
+    const double x = x0 + headerW + pl.col * cellW;
+    const double y = y0 + visible * rowH;
+    if (metaIsPill(m)) {
+      Widget w;
+      w.kind = Kind::InsertPill;
+      w.index = entry;
+      w.plus = static_cast<int>(pl.param);
+      w.x = x;
+      w.y = y + 20.0;
+      w.w = 110.0;
+      w.h = 22.0;
+      w.label = m.name;
+      w.palette = pl.palette;
+      widgets_.push_back(w);
+    } else {
+      Widget w;
+      w.kind = Kind::InsertKnob;
+      w.index = entry;
+      w.plus = static_cast<int>(pl.param);
+      w.x = x + 52.0;
+      w.y = y + 32.0;
+      w.r = 18.0;
+      w.label = m.name;
+      w.palette = pl.palette;
+      widgets_.push_back(w);
+    }
+  }
 }
 
 void Panel::layoutInsertPage() {
@@ -850,21 +999,12 @@ void Panel::wheel(Shared& shared, PanelState& state, double x, double y,
     if (w->kind == Kind::InsertPill) {
       const peer::ParamMeta& m = hub_.meta(w->index, w->plus);
       const double v = hub_.value(w->index, w->plus);
-      if (m.labelCount > 0) {
-        const int current = labelIndex(m, v);
-        int next = current + (d > 0 ? 1 : -1);
-        if (next < 0) next = static_cast<int>(m.labelCount) - 1;
-        if (next >= static_cast<int>(m.labelCount)) next = 0;
-        hub_.write(w->index, w->plus,
-                   static_cast<double>(m.labelValue[next]));
-      } else {
-        hub_.write(w->index, w->plus, d > 0 ? 1.0 : 0.0);
-      }
+      hub_.write(w->index, w->plus, nextMetaPillValue(m, v, d > 0 ? 1 : -1));
       return;
     }
   }
   if (page_ != 0) {
-    if (insertSlot_ > 0 && !w) {
+    if ((insertSlot_ > 0 || hub_.metaReady(detail_)) && !w) {
       insertScroll_ = std::clamp(insertScroll_ + (d > 0 ? -1 : 1), 0,
                                  insertMaxScroll_);
     }
@@ -901,6 +1041,13 @@ void Panel::resetWidget(Shared& shared, const Widget& w) {
     case Kind::RemotePill:
     case Kind::RemoteButton:
       hub_.write(w.index, w.plus, chDefault(w.plus));
+      break;
+    case Kind::InsertKnob:
+    case Kind::InsertPill:
+      if (w.index >= 0 && w.index < hub_.size()) {
+        const peer::ParamMeta& m = hub_.meta(w.index, w.plus);
+        hub_.write(w.index, w.plus, static_cast<double>(m.def));
+      }
       break;
     default:
       break;
@@ -1070,69 +1217,210 @@ void Panel::layoutBus(const Shared& shared, const PanelState& state) {
       w.h = 26.0;
       widgets_.push_back(w);
     }
-    switch (view_) {
-      case 0:  // mix
-        remote(i, ch::kInput, x + 34, kStripTop + 84, 21, "INPUT", 0);
-        remote(i, ch::kCompThreshold, x + 86, kStripTop + 84, 21, "COMP", 0);
-        remote(i, ch::kCompMakeup, x + 34, kStripTop + 192, 21, "MAKEUP", 0);
-        remote(i, ch::kOutput, x + 86, kStripTop + 192, 21, "OUTPUT", 0);
-        rpill(i, ch::kCompIn, x + 16, kStripTop + 262, 48, 22, "COMP");
-        rpill(i, ch::kEqIn, x + 68, kStripTop + 262, 38, 22, "EQ");
-        break;
-      case 1:  // input / colour / filters
-        remote(i, ch::kInput, x + 34, kStripTop + 84, 21, "INPUT", 0);
-        remote(i, 4, x + 86, kStripTop + 84, 21, "COLOUR", 4);
-        remote(i, 5, x + 34, kStripTop + 192, 21, "HPF", 5);
-        remote(i, 6, x + 86, kStripTop + 192, 21, "LPF", 5);
-        rpill(i, ch::kEnabled, x + 12, kStripTop + 262, 50, 22, "POWER");
-        rpill(i, 2, x + 66, kStripTop + 262, 40, 22, "POL");
-        rpill(i, 3, x + 20, kStripTop + 294, 80, 22, "COLOUR");
-        break;
-      case 2:  // eq
-        remote(i, 9, x + 34, kStripTop + 84, 21, "LF", 1);
-        remote(i, 12, x + 86, kStripTop + 84, 21, "LMF", 0);
-        remote(i, 15, x + 34, kStripTop + 192, 21, "HMF", 3);
-        remote(i, 18, x + 86, kStripTop + 192, 21, "HF", 2);
-        rpill(i, ch::kEqIn, x + 10, kStripTop + 262, 46, 22, "EQ IN");
-        rpill(i, 7, x + 60, kStripTop + 262, 50, 22, "TYPE");
-        rpill(i, 11, x + 10, kStripTop + 294, 46, 22, "LF BELL");
-        rpill(i, 20, x + 60, kStripTop + 294, 50, 22, "HF BELL");
-        break;
-      case 3:  // dynamics
-        remote(i, ch::kCompThreshold, x + 34, kStripTop + 84, 21, "THRESH", 0);
-        remote(i, ch::kCompMakeup, x + 86, kStripTop + 84, 21, "MAKEUP", 0);
-        remote(i, 28, x + 34, kStripTop + 192, 21, "GATE THR", 3);
-        remote(i, 30, x + 86, kStripTop + 192, 21, "GATE REL", 3);
-        rpill(i, ch::kCompIn, x + 10, kStripTop + 262, 46, 22, "COMP");
-        rpill(i, 26, x + 60, kStripTop + 262, 50, 22, "AUTO");
-        rpill(i, 27, x + 10, kStripTop + 294, 46, 22, "GATE");
-        rpill(i, 25, x + 60, kStripTop + 294, 50, 22, "F.ATK");
-        break;
-      default: {  // output fader with the four insert slots above it
-        for (int slot = 1; slot <= 4; ++slot) {
-          Widget c;
-          c.kind = Kind::InsertCell;
-          c.index = i;
-          c.value = slot;
-          c.x = x + 6 + ((slot - 1) % 2) * 56;
-          c.y = kStripTop + 40 + ((slot - 1) / 2) * 22;
-          c.w = 52;
-          c.h = 18;
-          widgets_.push_back(c);
+    const bool hasMeta = hub_.metaReady(i);
+    auto metaSlot = [&](const char* sym) -> int {
+      if (!hasMeta || !sym) return -1;
+      const uint32_t pc = hub_.paramCount(i);
+      for (uint32_t p = 0; p < pc; ++p) {
+        const peer::ParamMeta& m = hub_.meta(i, static_cast<int>(p));
+        if (m.flags & peer::kMetaHidden) continue;
+        if (std::strcmp(m.symbol, sym) == 0) return static_cast<int>(p);
+      }
+      return -1;
+    };
+    auto mknob = [&](const char* sym, double mx, double my, double r,
+                     const char* label, int palette, int fixedSlot = -1) {
+      const int slot = fixedSlot >= 0 ? fixedSlot : metaSlot(sym);
+      if (slot < 0) return;
+      Widget k;
+      k.kind = Kind::InsertKnob;
+      k.index = i;
+      k.plus = slot;
+      k.x = mx;
+      k.y = my;
+      k.r = r;
+      k.label = label;
+      k.palette = palette;
+      widgets_.push_back(k);
+    };
+    auto mpill = [&](const char* sym, double mx, double my, double mw,
+                     double mh, const char* label) {
+      const int slot = metaSlot(sym);
+      if (slot < 0) return;
+      Widget b;
+      b.kind = Kind::InsertPill;
+      b.index = i;
+      b.plus = slot;
+      b.x = mx;
+      b.y = my;
+      b.w = mw;
+      b.h = mh;
+      b.label = label;
+      widgets_.push_back(b);
+    };
+    if (hasMeta) {
+      switch (view_) {
+        case 0:  // mix
+          mknob("input", x + 34, kStripTop + 84, 21, "INPUT", 0);
+          mknob("comp_threshold", x + 86, kStripTop + 84, 21, "COMP", 0);
+          mknob("comp_makeup", x + 34, kStripTop + 192, 21, "MAKEUP", 0);
+          mknob("output", x + 86, kStripTop + 192, 21, "OUTPUT", 0);
+          mpill("comp_in", x + 16, kStripTop + 262, 48, 22, "COMP");
+          mpill("eq_in", x + 68, kStripTop + 262, 38, 22, "EQ");
+          break;
+        case 1:  // input / colour / filters
+          mknob("input", x + 34, kStripTop + 84, 21, "INPUT", 0);
+          mknob("color_amount", x + 86, kStripTop + 84, 21, "COLOUR", 4);
+          mknob("hpf", x + 34, kStripTop + 192, 21, "HPF", 5);
+          mknob("lpf", x + 86, kStripTop + 192, 21, "LPF", 5);
+          mpill("power", x + 12, kStripTop + 262, 50, 22, "POWER");
+          mpill("polarity", x + 66, kStripTop + 262, 40, 22, "POL");
+          mpill("color_model", x + 20, kStripTop + 294, 80, 22, "COLOUR");
+          break;
+        case 2: {  // eq: model/slope selector + active model's band gains
+          mpill("eq_in", x + 10, kStripTop + 262, 46, 22, "EQ IN");
+          mpill("eq_type", x + 60, kStripTop + 262, 50, 22, "TYPE");
+          mpill("lf_bell", x + 10, kStripTop + 294, 46, 22, "LF BELL");
+          mpill("hf_bell", x + 60, kStripTop + 294, 50, 22, "HF BELL");
+          std::vector<int> eqKnobs;
+          const char* bandSyms[4] = {"lf_gain", "lm_gain", "hm_gain",
+                                     "hf_gain"};
+          for (const char* sym : bandSyms) {
+            const int slot = metaSlot(sym);
+            if (slot >= 0) eqKnobs.push_back(slot);
+          }
+          if (eqKnobs.size() < 4) {
+            eqKnobs.clear();
+            const int typeSlot = metaSlot("eq_type");
+            char modelName[32] = {};
+            if (typeSlot >= 0) hub_.text(i, typeSlot, modelName, sizeof(modelName));
+            const uint32_t pc = hub_.paramCount(i);
+            for (uint32_t p = 0; p < pc && eqKnobs.size() < 4; ++p) {
+              const peer::ParamMeta& m = hub_.meta(i, static_cast<int>(p));
+              if (m.flags & peer::kMetaHidden) continue;
+              if (metaIsPill(m)) continue;
+              if (modelName[0] && std::strcmp(m.group, modelName) != 0) continue;
+              if (!modelName[0]) continue;
+              eqKnobs.push_back(static_cast<int>(p));
+            }
+          }
+          static const char* kBandLabels[4] = {"LF", "LMF", "HMF", "HF"};
+          static const double kx[4] = {34.0, 86.0, 34.0, 86.0};
+          static const double ky[4] = {84.0, 84.0, 192.0, 192.0};
+          static const int kpal[4] = {1, 0, 3, 2};
+          for (size_t j = 0; j < eqKnobs.size() && j < 4; ++j) {
+            const peer::ParamMeta& m = hub_.meta(i, eqKnobs[j]);
+            mknob("", x + kx[j], kStripTop + ky[j], 21, m.name, kpal[j],
+                  eqKnobs[j]);
+          }
+          (void)kBandLabels;
+          break;
         }
-        Widget f;
-        f.kind = Kind::RemoteFader;
-        f.index = i;
-        f.plus = ch::kOutput;
-        f.x = x + 34;
-        f.y = kStripTop + 96;
-        f.w = 60.0;
-        f.h = 366.0;
-        f.label = "OUTPUT";
-        widgets_.push_back(f);
-        rpill(i, 37, x + 14, kStripTop + 490, 60, 22, "LIMIT");
-        rpill(i, 35, x + 78, kStripTop + 490, 32, 22, "OS");
-        break;
+        case 3:  // dynamics
+          mknob("comp_threshold", x + 34, kStripTop + 84, 21, "THRESH", 0);
+          mknob("comp_makeup", x + 86, kStripTop + 84, 21, "MAKEUP", 0);
+          mknob("gate_threshold", x + 34, kStripTop + 192, 21, "GATE THR", 3);
+          mknob("gate_release", x + 86, kStripTop + 192, 21, "GATE REL", 3);
+          mpill("comp_in", x + 10, kStripTop + 262, 46, 22, "COMP");
+          mpill("comp_auto", x + 60, kStripTop + 262, 50, 22, "AUTO");
+          mpill("gate_in", x + 10, kStripTop + 294, 46, 22, "GATE");
+          mpill("gate_fast", x + 60, kStripTop + 294, 50, 22, "F.ATK");
+          break;
+        default: {  // output fader with the four insert slots above it
+          for (int slot = 1; slot <= 4; ++slot) {
+            Widget c;
+            c.kind = Kind::InsertCell;
+            c.index = i;
+            c.value = slot;
+            c.x = x + 6 + ((slot - 1) % 2) * 56;
+            c.y = kStripTop + 40 + ((slot - 1) / 2) * 22;
+            c.w = 52;
+            c.h = 18;
+            widgets_.push_back(c);
+          }
+          const int outSlot = metaSlot("output");
+          if (outSlot >= 0) {
+            Widget f;
+            f.kind = Kind::RemoteFader;
+            f.index = i;
+            f.plus = outSlot;
+            f.x = x + 34;
+            f.y = kStripTop + 96;
+            f.w = 60.0;
+            f.h = 366.0;
+            f.label = "OUTPUT";
+            widgets_.push_back(f);
+          }
+          mpill("limiter_on", x + 14, kStripTop + 490, 60, 22, "LIMIT");
+          mpill("oversample", x + 78, kStripTop + 490, 32, 22, "OS");
+          break;
+        }
+      }
+    } else {
+      switch (view_) {
+        case 0:  // mix
+          remote(i, ch::kInput, x + 34, kStripTop + 84, 21, "INPUT", 0);
+          remote(i, ch::kCompThreshold, x + 86, kStripTop + 84, 21, "COMP", 0);
+          remote(i, ch::kCompMakeup, x + 34, kStripTop + 192, 21, "MAKEUP", 0);
+          remote(i, ch::kOutput, x + 86, kStripTop + 192, 21, "OUTPUT", 0);
+          rpill(i, ch::kCompIn, x + 16, kStripTop + 262, 48, 22, "COMP");
+          rpill(i, ch::kEqIn, x + 68, kStripTop + 262, 38, 22, "EQ");
+          break;
+        case 1:  // input / colour / filters
+          remote(i, ch::kInput, x + 34, kStripTop + 84, 21, "INPUT", 0);
+          remote(i, 4, x + 86, kStripTop + 84, 21, "COLOUR", 4);
+          remote(i, 5, x + 34, kStripTop + 192, 21, "HPF", 5);
+          remote(i, 6, x + 86, kStripTop + 192, 21, "LPF", 5);
+          rpill(i, ch::kEnabled, x + 12, kStripTop + 262, 50, 22, "POWER");
+          rpill(i, 2, x + 66, kStripTop + 262, 40, 22, "POL");
+          rpill(i, 3, x + 20, kStripTop + 294, 80, 22, "COLOUR");
+          break;
+        case 2:  // eq
+          remote(i, 9, x + 34, kStripTop + 84, 21, "LF", 1);
+          remote(i, 12, x + 86, kStripTop + 84, 21, "LMF", 0);
+          remote(i, 15, x + 34, kStripTop + 192, 21, "HMF", 3);
+          remote(i, 18, x + 86, kStripTop + 192, 21, "HF", 2);
+          rpill(i, ch::kEqIn, x + 10, kStripTop + 262, 46, 22, "EQ IN");
+          rpill(i, 7, x + 60, kStripTop + 262, 50, 22, "TYPE");
+          rpill(i, 11, x + 10, kStripTop + 294, 46, 22, "LF BELL");
+          rpill(i, 20, x + 60, kStripTop + 294, 50, 22, "HF BELL");
+          break;
+        case 3:  // dynamics
+          remote(i, ch::kCompThreshold, x + 34, kStripTop + 84, 21, "THRESH", 0);
+          remote(i, ch::kCompMakeup, x + 86, kStripTop + 84, 21, "MAKEUP", 0);
+          remote(i, 28, x + 34, kStripTop + 192, 21, "GATE THR", 3);
+          remote(i, 30, x + 86, kStripTop + 192, 21, "GATE REL", 3);
+          rpill(i, ch::kCompIn, x + 10, kStripTop + 262, 46, 22, "COMP");
+          rpill(i, 26, x + 60, kStripTop + 262, 50, 22, "AUTO");
+          rpill(i, 27, x + 10, kStripTop + 294, 46, 22, "GATE");
+          rpill(i, 25, x + 60, kStripTop + 294, 50, 22, "F.ATK");
+          break;
+        default: {  // output fader with the four insert slots above it
+          for (int slot = 1; slot <= 4; ++slot) {
+            Widget c;
+            c.kind = Kind::InsertCell;
+            c.index = i;
+            c.value = slot;
+            c.x = x + 6 + ((slot - 1) % 2) * 56;
+            c.y = kStripTop + 40 + ((slot - 1) / 2) * 22;
+            c.w = 52;
+            c.h = 18;
+            widgets_.push_back(c);
+          }
+          Widget f;
+          f.kind = Kind::RemoteFader;
+          f.index = i;
+          f.plus = ch::kOutput;
+          f.x = x + 34;
+          f.y = kStripTop + 96;
+          f.w = 60.0;
+          f.h = 366.0;
+          f.label = "OUTPUT";
+          widgets_.push_back(f);
+          rpill(i, 37, x + 14, kStripTop + 490, 60, 22, "LIMIT");
+          rpill(i, 35, x + 78, kStripTop + 490, 32, 22, "OS");
+          break;
+        }
       }
     }
     {
@@ -1577,6 +1865,10 @@ void Panel::layoutDetail() {
       return;
     }
   }
+  if (hub_.metaReady(detail_)) {
+    layoutChannelMeta();
+    return;
+  }
 
   // INPUT / COLOUR
   pillWidget(0, 30, 141, 58, 20, "POWER");
@@ -1721,6 +2013,9 @@ bool Panel::pointerDown(Shared& shared, PanelState& state, double x, double y,
                w.kind == Kind::RemotePill || w.kind == Kind::RemoteButton) {
       id = 0x20000000ull + static_cast<uint64_t>(w.index) * 64 +
            static_cast<uint64_t>(w.plus + 1);
+    } else if (w.kind == Kind::InsertKnob || w.kind == Kind::InsertPill) {
+      id = 0x30000000ull + static_cast<uint64_t>(w.index) * 256 +
+           static_cast<uint64_t>(w.plus + 1);
     }
     const double now = steadyMs();
     if (id != 0 && id == lastClickId_ && now - lastClickMs_ < 350.0) {
@@ -1815,13 +2110,7 @@ bool Panel::pointerDown(Shared& shared, PanelState& state, double x, double y,
       case Kind::InsertPill: {
         const peer::ParamMeta& m = hub_.meta(w.index, w.plus);
         const double v = hub_.value(w.index, w.plus);
-        if (m.labelCount > 0) {
-          const int next = nextLabel(m, v);
-          hub_.write(w.index, w.plus,
-                     static_cast<double>(m.labelValue[next]));
-        } else {
-          hub_.write(w.index, w.plus, v > 0.5 ? 0.0 : 1.0);
-        }
+        hub_.write(w.index, w.plus, nextMetaPillValue(m, v, 1));
         return true;
       }
       case Kind::View:
@@ -2547,6 +2836,10 @@ void Panel::drawBusPage(cairo_t* cr, const Shared& shared,
         fader(cr, w, live ? dragValue_ : hub_.value(w.index, w.plus));
         break;
       }
+      case Kind::InsertKnob:
+      case Kind::InsertPill:
+        drawMetaWidget(cr, w);
+        break;
       case Kind::Pill: {
         bool on = shared.get(w.param) > 0.5;
         const char* label = w.label;
@@ -2829,8 +3122,6 @@ void Panel::drawBusPage(cairo_t* cr, const Shared& shared,
         break;
       }
       case Kind::InsertTab:
-      case Kind::InsertKnob:
-      case Kind::InsertPill:
       case Kind::PickerItem:
       case Kind::PickerAll:
       case Kind::PickerCancel:
@@ -3060,6 +3351,36 @@ void Panel::drawInsertCurve(cairo_t* cr, int entry) {
   cairo_stroke(cr);
 }
 
+void Panel::drawMetaWidget(cairo_t* cr, const Widget& w) {
+  if (w.kind == Kind::InsertKnob) {
+    const peer::ParamMeta& m = hub_.meta(w.index, w.plus);
+    const bool live = dragging_ && dragKind_ == 3 &&
+                      w.index == dragIndex_ && w.plus == dragParam_;
+    const double normalised =
+        live ? dragValue_
+             : insertNormalised(w.index, static_cast<uint32_t>(w.plus));
+    char readout[32] = {};
+    hub_.text(w.index, w.plus, readout, sizeof(readout));
+    if (!readout[0]) {
+      const double natural = m.min + normalised * (m.max - m.min);
+      insertValueText(m, natural, readout, sizeof(readout));
+    }
+    knob(cr, w, normalised, readout, w.palette);
+  } else if (w.kind == Kind::InsertPill) {
+    const peer::ParamMeta& m = hub_.meta(w.index, w.plus);
+    char readout[32] = {};
+    hub_.text(w.index, w.plus, readout, sizeof(readout));
+    if (!readout[0]) {
+      insertValueText(m, hub_.value(w.index, w.plus), readout,
+                      sizeof(readout));
+    }
+    const char* label = w.label && w.label[0] ? w.label : m.name;
+    text(cr, label, w.x + w.w * 0.5, w.y - 6.0, 8.0, 1, kLegend.r,
+         kLegend.g, kLegend.b);
+    pill(cr, w, readout, true);
+  }
+}
+
 void Panel::drawInsertPage(cairo_t* cr, const Shared&) {
   const int entry = linkedInsert(detail_, insertSlot_);
   if (insertCurve_ && entry >= 0) drawInsertCurve(cr, entry);
@@ -3095,31 +3416,8 @@ void Panel::drawInsertPage(cairo_t* cr, const Shared&) {
     cairo_stroke(cr);
   }
   for (const Widget& w : widgets_) {
-    if (w.kind == Kind::InsertKnob) {
-      const peer::ParamMeta& m = hub_.meta(w.index, w.plus);
-      const bool live = dragging_ && dragKind_ == 3 &&
-                        w.index == dragIndex_ && w.plus == dragParam_;
-      const double normalised =
-          live ? dragValue_
-               : insertNormalised(w.index, static_cast<uint32_t>(w.plus));
-      char readout[32] = {};
-      hub_.text(w.index, w.plus, readout, sizeof(readout));
-      if (!readout[0]) {
-        const double natural = m.min + normalised * (m.max - m.min);
-        insertValueText(m, natural, readout, sizeof(readout));
-      }
-      knob(cr, w, normalised, readout, w.palette);
-    } else if (w.kind == Kind::InsertPill) {
-      const peer::ParamMeta& m = hub_.meta(w.index, w.plus);
-      char readout[32] = {};
-      hub_.text(w.index, w.plus, readout, sizeof(readout));
-      if (!readout[0]) {
-        insertValueText(m, hub_.value(w.index, w.plus), readout,
-                        sizeof(readout));
-      }
-      text(cr, m.name, w.x + w.w * 0.5, w.y - 6.0, 8.0, 1, kLegend.r,
-           kLegend.g, kLegend.b);
-      pill(cr, w, readout, true);
+    if (w.kind == Kind::InsertKnob || w.kind == Kind::InsertPill) {
+      drawMetaWidget(cr, w);
     }
   }
 }
@@ -3151,6 +3449,14 @@ void Panel::drawDetailPage(cairo_t* cr, const Shared& shared,
     }
   }
   if (insertSlot_ > 0) {
+    cairo_save(cr);
+    cairo_rectangle(cr, 20.0, 118.0, 1240.0, 630.0);
+    cairo_clip(cr);
+    drawInsertPage(cr, shared);
+    cairo_restore(cr);
+    return;
+  }
+  if (hub_.metaReady(detail_)) {
     cairo_save(cr);
     cairo_rectangle(cr, 20.0, 118.0, 1240.0, 630.0);
     cairo_clip(cr);

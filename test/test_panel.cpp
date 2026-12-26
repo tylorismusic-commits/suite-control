@@ -406,6 +406,104 @@ int main() {
     strip.unregisterSlot();
   }
 
+
+  // Metadata-driven channel strip (Creative/Focus/Plus): packed peer view
+  // with model metadata drives both the summary EQ view and the full channel
+  // page; the EQ model pill cycles all models instead of toggling 0/1.
+  {
+    suite::peer::Client strip;
+    const int slot = strip.registerSlot(7, "Creative Channel Suite", 5);
+    check(slot >= 0, "metadata strip registers");
+    suite::peer::ParamMeta meta[5] = {};
+    std::snprintf(meta[0].symbol, sizeof(meta[0].symbol), "input");
+    std::snprintf(meta[0].name, sizeof(meta[0].name), "Input");
+    std::snprintf(meta[0].group, sizeof(meta[0].group), "Input");
+    meta[0].min = 0.0f; meta[0].max = 1.0f; meta[0].def = 0.5f;
+    std::snprintf(meta[1].symbol, sizeof(meta[1].symbol), "eq_type");
+    std::snprintf(meta[1].name, sizeof(meta[1].name), "EQ Model");
+    std::snprintf(meta[1].group, sizeof(meta[1].group), "EQ");
+    meta[1].min = 0.0f; meta[1].max = 9.0f; meta[1].def = 0.0f;
+    meta[1].flags = suite::peer::kMetaStepped;
+    meta[1].labelCount = 10;
+    for (int i = 0; i < 10; ++i) {
+      std::snprintf(meta[1].label[i], suite::peer::kLabelBytes, "M%d", i);
+      meta[1].labelValue[i] = static_cast<float>(i);
+    }
+    std::snprintf(meta[2].symbol, sizeof(meta[2].symbol), "eq_in");
+    std::snprintf(meta[2].name, sizeof(meta[2].name), "EQ In");
+    std::snprintf(meta[2].group, sizeof(meta[2].group), "EQ");
+    meta[2].max = 1.0f; meta[2].flags = suite::peer::kMetaToggle;
+    std::snprintf(meta[3].symbol, sizeof(meta[3].symbol), "ssl_hf_gain");
+    std::snprintf(meta[3].name, sizeof(meta[3].name), "HF Gain");
+    std::snprintf(meta[3].group, sizeof(meta[3].group), "Suite 4kG");
+    meta[3].min = 0.0f; meta[3].max = 1.0f; meta[3].def = 0.5f;
+    std::snprintf(meta[4].symbol, sizeof(meta[4].symbol), "color_model");
+    std::snprintf(meta[4].name, sizeof(meta[4].name), "Colour");
+    std::snprintf(meta[4].group, sizeof(meta[4].group), "Colour");
+    meta[4].max = 15.0f; meta[4].flags = suite::peer::kMetaStepped;
+    strip.publishMeta(meta, 5);
+    strip.publish(0, 0.5);
+    strip.publish(1, 0.0);
+    strip.publish(2, 1.0);
+    strip.publish(3, 0.5);
+    strip.publish(4, 14.0);
+    strip.publishText(0, "0.0 dB");
+    strip.publishText(1, "Suite 4kG");
+    strip.publishText(2, "On");
+    strip.publishText(3, "0.0 dB");
+    strip.publishText(4, "Density");
+
+    suite::Shared sm;
+    sm.set(suite::P_BUS, 7.0);
+    suite::PanelState stm;
+    suite::Panel pm;
+    pm.tick(sm, stm);
+    // EQ summary view: TYPE pill cycles through all 10 EQ models.
+    const double viewW = (980.0 - 48.0 - 5.0 * 8.0) / 6.0;
+    pm.pointerDown(sm, stm, 48.0 + 2.0 * (viewW + 8.0) + viewW * 0.5,
+                   78.0 + 12.0, false);
+    pm.pointerUp();
+    pm.tick(sm, stm);
+    pm.pointerDown(sm, stm, 16.0 + 60.0 + 25.0, 110.0 + 262.0 + 11.0, false);
+    pm.pointerUp();
+    suite::peer::Slot& ms = strip.raw()->slot[slot];
+    check(std::fabs(ms.param[1].request.load() - 1.0) < 1e-6,
+          "summary EQ model pill steps to model 1");
+    // The model control group in the summary EQ view maps to the packed
+    // metadata slot (ssl_hf_gain), not the legacy raw index.
+    pm.pointerDown(sm, stm, 16.0 + 34.0, 110.0 + 84.0, false);
+    pm.pointerMove(sm, stm, 16.0 + 34.0, 110.0 + 64.0, false);
+    pm.pointerUp();
+    check(ms.param[3].request.load() > 0.55,
+          "summary EQ band knob writes the active model control");
+
+    // Open the channel detail page: metadata-driven controls are editable.
+    pm.pointerDown(sm, stm, 50.0, 125.0, false);
+    pm.pointerUp();
+    pm.draw(cairo_create(surface), sm, stm);
+    ms.param[0].request.store(0.5);
+    pm.pointerDown(sm, stm, 56.0 + 118.0 + 52.0, 150.0 + 32.0, false);
+    pm.pointerMove(sm, stm, 56.0 + 118.0 + 52.0, 150.0 + 12.0, false);
+    pm.pointerUp();
+    check(ms.param[0].request.load() > 0.55,
+          "channel page knob writes the packed input parameter");
+    // Clicking the EQ model pill cycles to 1 (not just toggling 0/1).
+    ms.param[1].request.store(0.0);
+    pm.pointerDown(sm, stm, 56.0 + 118.0 + 55.0, 150.0 + 74.0 + 20.0 + 11.0,
+                   false);
+    pm.pointerUp();
+    check(std::fabs(ms.param[1].request.load() - 1.0) < 1e-6,
+          "channel page EQ model pill selects model 1");
+    // Colour picker with 16 models has no label table and cycles 0..15.
+    ms.param[4].request.store(14.0);
+    pm.pointerDown(sm, stm, 56.0 + 118.0 + 55.0, 150.0 + 3.0 * 74.0 + 20.0 + 11.0,
+                   false);
+    pm.pointerUp();
+    check(std::fabs(ms.param[4].request.load() - 15.0) < 1e-6,
+          "16-model picker pill cycles to model 15");
+    strip.unregisterSlot();
+  }
+
   cairo_destroy(cr);
   cairo_surface_destroy(surface);
   std::printf("%d failure(s)\n", failures);

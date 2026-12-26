@@ -9,10 +9,13 @@ Suite Control lives on a folder or group track. It does two jobs:
 1. **Mix bus.** An SSL-style VCA bus compressor, the Dusk 4K bus EQ, console
    summing colour (transformer, crosstalk, noise, soft clip) and a limiter,
    applied to the summed folder audio.
-2. **Remote surface.** Eight strips mirror the **Suite Channel Plus** and
-   **Suite Channel Focus** instances assigned to the selected bucket (A-H),
-   with Input, Comp threshold/makeup, Comp In, EQ In and Output mirrored both
-   ways. `CAPTURE` assigns every unassigned instance to the current bucket.
+2. **Remote surface.** Eight strips mirror the **Suite Channel Plus**,
+   **Suite Channel Focus** and **Creative Channel Suite** instances assigned
+   to the selected bucket (A-H), with Input, Comp threshold/makeup, Comp In,
+   EQ In and Output mirrored both ways, and a metadata-driven channel page
+   that exposes each strip's active model controls (all ten Creative Channel
+   EQ models, Focus EQ bands, etc.). `CAPTURE` assigns every unassigned
+   instance to the current bucket.
 
 The host already sums the folder; Suite Control only shapes that bus and never
 touches per-channel audio.
@@ -37,10 +40,10 @@ cmake -S . -B build && cmake --build build -j
 
 ## Peer link
 
-Suite Channel Plus, Suite Channel Focus and Suite Control talk through a
-per-host-process POSIX shared-memory registry (`/dev/shm/suitepeer-v6-<pid>`),
-so there is nothing to configure. Only the `+`/Focus channel strips register;
-plain Suite Channel is never affected.
+Suite Channel Plus, Suite Channel Focus, Creative Channel Suite and Suite
+Control talk through a per-host-process POSIX shared-memory registry
+(`/dev/shm/suitepeer-v6-<pid>`), so there is nothing to configure. Only the
+Suite channel strips register; plain Suite Channel is never affected.
 
 If the host runs plug-ins in separate processes the registry cannot be shared;
 Suite Control then still works as a mix bus but shows no strips.
@@ -80,8 +83,12 @@ settings sheet.
 ## Requirements
 
 - Suite Channel Plus and Suite Channel Focus are built and installed by this
-  bundle; plain Suite Channel is a separate, unchanged plug-in.
-- CLAP and LV2 both register the channel strips with Suite Control.
+  bundle; Creative Channel Suite is a separate plug-in and also registers with
+  Suite Control (CLAP).  Plain Suite Channel is unchanged.
+- CLAP and LV2 both register the Suite channel strips with Suite Control.
+- Insert plug-ins (Comp Suite, EQ Suite, Space Suite, Common Sense EQ,
+  Creative Channel) publish CLAP host track identity and refresh it when the
+  host updates it.
 
 ## Build
 
