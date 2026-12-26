@@ -420,7 +420,7 @@ Click a strip's name button to open it. The view row is replaced by a **‹ MIX 
 
 The channel page adapts to the selected plug-in from the metadata it publishes:
 
-- **Suite Channel Plus** shows the fixed-input console strip described in 7.1–7.6 below.
+- **Suite Channel Plus** keeps its dedicated console strip page described in 7.1–7.6 below (with the output fader and meters).
 - **Suite Channel Focus** shows its own EQ slope selector (ISA / Wide), Focus EQ bands, de-esser/THD and extra filters with the correct ranges and readouts.
 - **Creative Channel Suite** shows its packed visible controls: choose any of the 16 colour models, 12 compressors and 10 EQ models, and the page reflows to the active models' controls (for example Pultec boost/cut/frequency, SSL/4k band controls, AIR EQ bands). The **EQ Model** pill cycles all ten models; it does not toggle between two modules. Scroll the page with the mouse wheel when the active strip has more controls than fit on screen.
 

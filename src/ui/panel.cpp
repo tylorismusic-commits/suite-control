@@ -1865,7 +1865,8 @@ void Panel::layoutDetail() {
       return;
     }
   }
-  if (hub_.metaReady(detail_)) {
+  if (hub_.metaReady(detail_) &&
+      std::strcmp(hub_.name(detail_), "Suite Channel Plus") != 0) {
     layoutChannelMeta();
     return;
   }
@@ -3456,7 +3457,8 @@ void Panel::drawDetailPage(cairo_t* cr, const Shared& shared,
     cairo_restore(cr);
     return;
   }
-  if (hub_.metaReady(detail_)) {
+  if (hub_.metaReady(detail_) &&
+      std::strcmp(hub_.name(detail_), "Suite Channel Plus") != 0) {
     cairo_save(cr);
     cairo_rectangle(cr, 20.0, 118.0, 1240.0, 630.0);
     cairo_clip(cr);
