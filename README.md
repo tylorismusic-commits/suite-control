@@ -14,8 +14,11 @@ Suite Control lives on a folder or group track. It does two jobs:
    to the selected bucket (A-H), with Input, Comp threshold/makeup, Comp In,
    EQ In and Output mirrored both ways, and a metadata-driven channel page
    that exposes each strip's active model controls (all ten Creative Channel
-   EQ models, Focus EQ bands, etc.). `CAPTURE` assigns every unassigned
-   instance to the current bucket.
+   EQ models, Focus EQ bands, etc.).  The summary EQ and DYN views map the
+   selected module's gain/compressor controls onto the strip and hide the
+   per-channel IN/OUT meters there (the INPUT/OUTPUT views keep them) while
+   keeping the GR meter and MUTE/SOLO buttons. `CAPTURE` assigns every
+   unassigned instance to the current bucket.
 
 The host already sums the folder; Suite Control only shapes that bus and never
 touches per-channel audio.
