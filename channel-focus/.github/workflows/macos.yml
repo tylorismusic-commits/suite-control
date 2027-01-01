@@ -14,6 +14,13 @@ on:
   pull_request:
   workflow_dispatch:
 
+env:
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_UPGRADE: 1
+  HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+  HOMEBREW_NO_ANALYTICS: 1
+
 jobs:
   macos:
     name: macOS arm64
@@ -29,8 +36,8 @@ jobs:
 
       - name: Toolchain
         run: |
-          brew install cmake pkg-config cairo freetype lv2 lilv dylibbundler
-          pkg-config --modversion cairo lv2
+          brew install cmake pkg-config cairo freetype dylibbundler
+          pkg-config --modversion cairo freetype2
           cmake --version | head -1
 
       - name: Configure
@@ -48,36 +55,36 @@ jobs:
 
       - name: Check the CLAP bundle
         run: |
-          file build-macos/clap/SuiteChannel.clap/Contents/MacOS/SuiteChannel
-          otool -L build-macos/clap/SuiteChannel.clap/Contents/MacOS/SuiteChannel | head -12
-          if otool -L build-macos/clap/SuiteChannel.clap/Contents/MacOS/SuiteChannel | grep -q '@executable_path'; then
+          file build-macos/clap/SuiteChannelFocus.clap/Contents/MacOS/SuiteChannelFocus
+          otool -L build-macos/clap/SuiteChannelFocus.clap/Contents/MacOS/SuiteChannelFocus | head -12
+          if otool -L build-macos/clap/SuiteChannelFocus.clap/Contents/MacOS/SuiteChannelFocus | grep -q '@executable_path'; then
             echo "bundle still references @executable_path"; exit 1
           fi
-          codesign --verify --verbose build-macos/clap/SuiteChannel.clap
+          codesign --verify --verbose build-macos/clap/SuiteChannelFocus.clap
 
       - name: Check the VST3 and AUv2 bundles
         run: |
           ls -la build-macos/vst3 build-macos/au
           for bundle in \
-            build-macos/vst3/SuiteChannel.vst3 \
-            build-macos/au/SuiteChannel.component
+            build-macos/vst3/SuiteChannelFocus.vst3 \
+            build-macos/au/SuiteChannelFocus.component
           do
             echo "== $bundle"
-            test -f "$bundle/Contents/MacOS/SuiteChannel"
+            test -f "$bundle/Contents/MacOS/SuiteChannelFocus"
             test -f "$bundle/Contents/Info.plist"
             # Both wrappers must carry their own copy of the CLAP.
-            test -f "$bundle/Contents/PlugIns/SuiteChannel.clap/Contents/MacOS/SuiteChannel"
+            test -f "$bundle/Contents/PlugIns/SuiteChannelFocus.clap/Contents/MacOS/SuiteChannelFocus"
             codesign --verify --deep --verbose=2 "$bundle"
           done
           # Without this entry macOS never registers the component.
-          plutil -p build-macos/au/SuiteChannel.component/Contents/Info.plist \
+          plutil -p build-macos/au/SuiteChannelFocus.component/Contents/Info.plist \
             | grep -q AudioComponents
 
       - name: Validate AUv2 with auval
         run: |
           mkdir -p "$HOME/Library/Audio/Plug-Ins/Components"
-          rm -rf "$HOME/Library/Audio/Plug-Ins/Components/SuiteChannel.component"
-          cp -R build-macos/au/SuiteChannel.component \
+          rm -rf "$HOME/Library/Audio/Plug-Ins/Components/SuiteChannelFocus.component"
+          cp -R build-macos/au/SuiteChannelFocus.component \
             "$HOME/Library/Audio/Plug-Ins/Components/"
 
           # auval talks to AudioComponentRegistrar, which may not have seen
@@ -86,14 +93,14 @@ jobs:
           killall -9 AudioComponentRegistrar 2>/dev/null || true
           auval -a >/dev/null 2>&1 || true
           for attempt in 1 2 3 4 5; do
-            if auval -v aufx ScCh Tylr; then
+            if auval -v aufx ScFc Tylr; then
               exit 0
             fi
             echo "auval attempt ${attempt} failed; retrying while the registrar warms up"
             sleep 5
             killall -9 AudioComponentRegistrar 2>/dev/null || true
           done
-          echo "auval did not accept SuiteChannel (aufx ScCh Tylr)"
+          echo "auval did not accept SuiteChannelFocus (aufx ScFc Tylr)"
           exit 1
 
       - name: Install pluginval
@@ -107,18 +114,18 @@ jobs:
         run: |
           if ! pluginval.app/Contents/MacOS/pluginval \
               --strictness-level 5 \
-              --validate build-macos/vst3/SuiteChannel.vst3; then
+              --validate build-macos/vst3/SuiteChannelFocus.vst3; then
             echo "::warning::pluginval failed with GUI tests; retrying with --skip-gui-tests"
             pluginval.app/Contents/MacOS/pluginval \
               --strictness-level 5 --skip-gui-tests \
-              --validate build-macos/vst3/SuiteChannel.vst3
+              --validate build-macos/vst3/SuiteChannelFocus.vst3
           fi
 
       - name: Upload CLAP
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: SuiteChannel-macos-arm64-clap
+          name: SuiteChannelFocus-macos-arm64-clap
           path: build-macos/clap
           if-no-files-found: warn
 
@@ -126,7 +133,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: SuiteChannel-macos-arm64-vst3
+          name: SuiteChannelFocus-macos-arm64-vst3
           path: build-macos/vst3
           if-no-files-found: warn
 
@@ -134,7 +141,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: SuiteChannel-macos-arm64-au
+          name: SuiteChannelFocus-macos-arm64-au
           path: build-macos/au
           if-no-files-found: warn
 
@@ -153,8 +160,8 @@ jobs:
 
       - name: Toolchain
         run: |
-          brew install cmake pkg-config cairo freetype lv2 lilv dylibbundler
-          pkg-config --modversion cairo lv2
+          brew install cmake pkg-config cairo freetype dylibbundler
+          pkg-config --modversion cairo freetype2
           cmake --version | head -1
 
       - name: Configure
@@ -172,33 +179,33 @@ jobs:
 
       - name: Check the CLAP bundle
         run: |
-          file build-macos/clap/SuiteChannel.clap/Contents/MacOS/SuiteChannel
-          otool -L build-macos/clap/SuiteChannel.clap/Contents/MacOS/SuiteChannel | head -12
-          if otool -L build-macos/clap/SuiteChannel.clap/Contents/MacOS/SuiteChannel | grep -q '@executable_path'; then
+          file build-macos/clap/SuiteChannelFocus.clap/Contents/MacOS/SuiteChannelFocus
+          otool -L build-macos/clap/SuiteChannelFocus.clap/Contents/MacOS/SuiteChannelFocus | head -12
+          if otool -L build-macos/clap/SuiteChannelFocus.clap/Contents/MacOS/SuiteChannelFocus | grep -q '@executable_path'; then
             echo "bundle still references @executable_path"; exit 1
           fi
-          codesign --verify --verbose build-macos/clap/SuiteChannel.clap
+          codesign --verify --verbose build-macos/clap/SuiteChannelFocus.clap
 
       - name: Check the VST3 and AUv2 bundles
         run: |
           ls -la build-macos/vst3 build-macos/au
           for bundle in \
-            build-macos/vst3/SuiteChannel.vst3 \
-            build-macos/au/SuiteChannel.component
+            build-macos/vst3/SuiteChannelFocus.vst3 \
+            build-macos/au/SuiteChannelFocus.component
           do
             echo "== $bundle"
-            test -f "$bundle/Contents/MacOS/SuiteChannel"
+            test -f "$bundle/Contents/MacOS/SuiteChannelFocus"
             test -f "$bundle/Contents/Info.plist"
             # Both wrappers must carry their own copy of the CLAP.
-            test -f "$bundle/Contents/PlugIns/SuiteChannel.clap/Contents/MacOS/SuiteChannel"
+            test -f "$bundle/Contents/PlugIns/SuiteChannelFocus.clap/Contents/MacOS/SuiteChannelFocus"
             codesign --verify --deep --verbose=2 "$bundle"
           done
 
       - name: Validate AUv2 with auval
         run: |
           mkdir -p "$HOME/Library/Audio/Plug-Ins/Components"
-          rm -rf "$HOME/Library/Audio/Plug-Ins/Components/SuiteChannel.component"
-          cp -R build-macos/au/SuiteChannel.component \
+          rm -rf "$HOME/Library/Audio/Plug-Ins/Components/SuiteChannelFocus.component"
+          cp -R build-macos/au/SuiteChannelFocus.component \
             "$HOME/Library/Audio/Plug-Ins/Components/"
 
           # auval talks to AudioComponentRegistrar, which may not have seen
@@ -207,14 +214,14 @@ jobs:
           killall -9 AudioComponentRegistrar 2>/dev/null || true
           auval -a >/dev/null 2>&1 || true
           for attempt in 1 2 3 4 5; do
-            if auval -v aufx ScCh Tylr; then
+            if auval -v aufx ScFc Tylr; then
               exit 0
             fi
             echo "auval attempt ${attempt} failed; retrying while the registrar warms up"
             sleep 5
             killall -9 AudioComponentRegistrar 2>/dev/null || true
           done
-          echo "auval did not accept SuiteChannel (aufx ScCh Tylr)"
+          echo "auval did not accept SuiteChannelFocus (aufx ScFc Tylr)"
           exit 1
 
       - name: Install pluginval
@@ -228,18 +235,18 @@ jobs:
         run: |
           if ! pluginval.app/Contents/MacOS/pluginval \
               --strictness-level 5 \
-              --validate build-macos/vst3/SuiteChannel.vst3; then
+              --validate build-macos/vst3/SuiteChannelFocus.vst3; then
             echo "::warning::pluginval failed with GUI tests; retrying with --skip-gui-tests"
             pluginval.app/Contents/MacOS/pluginval \
               --strictness-level 5 --skip-gui-tests \
-              --validate build-macos/vst3/SuiteChannel.vst3
+              --validate build-macos/vst3/SuiteChannelFocus.vst3
           fi
 
       - name: Upload CLAP
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: SuiteChannel-macos-x86_64-clap
+          name: SuiteChannelFocus-macos-x86_64-clap
           path: build-macos/clap
           if-no-files-found: warn
 
@@ -247,7 +254,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: SuiteChannel-macos-x86_64-vst3
+          name: SuiteChannelFocus-macos-x86_64-vst3
           path: build-macos/vst3
           if-no-files-found: warn
 
@@ -255,7 +262,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: SuiteChannel-macos-x86_64-au
+          name: SuiteChannelFocus-macos-x86_64-au
           path: build-macos/au
           if-no-files-found: warn
 
@@ -268,7 +275,7 @@ jobs:
       - name: Collect the slices
         uses: actions/download-artifact@v4
         with:
-          pattern: SuiteChannel-macos-*-*
+          pattern: SuiteChannelFocus-macos-*-*
           path: slices
 
       - name: Merge the slices
@@ -277,8 +284,8 @@ jobs:
           rm -rf universal
           mkdir -p universal
 
-          arm=slices/SuiteChannel-macos-arm64
-          x86=slices/SuiteChannel-macos-x86_64
+          arm=slices/SuiteChannelFocus-macos-arm64
+          x86=slices/SuiteChannelFocus-macos-x86_64
 
           for tree in clap vst3 au; do
             [ -d "$arm-$tree" ] || continue
@@ -309,9 +316,9 @@ jobs:
 
           # Both slices must be present in the binaries a host loads.
           for main in \
-            universal/clap/SuiteChannel.clap/Contents/MacOS/SuiteChannel \
-            universal/vst3/SuiteChannel.vst3/Contents/MacOS/SuiteChannel \
-            universal/au/SuiteChannel.component/Contents/MacOS/SuiteChannel
+            universal/clap/SuiteChannelFocus.clap/Contents/MacOS/SuiteChannelFocus \
+            universal/vst3/SuiteChannelFocus.vst3/Contents/MacOS/SuiteChannelFocus \
+            universal/au/SuiteChannelFocus.component/Contents/MacOS/SuiteChannelFocus
           do
             echo "== $main"
             lipo -archs "$main"
@@ -319,9 +326,9 @@ jobs:
             lipo -archs "$main" | grep -q x86_64
           done
 
-          codesign --force --deep --sign - universal/clap/SuiteChannel.clap
-          codesign --force --deep --sign - universal/vst3/SuiteChannel.vst3
-          codesign --force --deep --sign - universal/au/SuiteChannel.component
+          codesign --force --deep --sign - universal/clap/SuiteChannelFocus.clap
+          codesign --force --deep --sign - universal/vst3/SuiteChannelFocus.vst3
+          codesign --force --deep --sign - universal/au/SuiteChannelFocus.component
 
       - name: Check every dependency has both slices
         run: |
@@ -364,12 +371,12 @@ jobs:
       - name: Validate the universal AUv2
         run: |
           mkdir -p "$HOME/Library/Audio/Plug-Ins/Components"
-          rm -rf "$HOME/Library/Audio/Plug-Ins/Components/SuiteChannel.component"
-          cp -R universal/au/SuiteChannel.component \
+          rm -rf "$HOME/Library/Audio/Plug-Ins/Components/SuiteChannelFocus.component"
+          cp -R universal/au/SuiteChannelFocus.component \
             "$HOME/Library/Audio/Plug-Ins/Components/"
           killall -9 AudioComponentRegistrar 2>/dev/null || true
           for attempt in 1 2 3 4 5; do
-            if auval -v aufx ScCh Tylr; then
+            if auval -v aufx ScFc Tylr; then
               exit 0
             fi
             sleep 5
@@ -385,16 +392,16 @@ jobs:
           unzip -q pluginval.zip
           if ! pluginval.app/Contents/MacOS/pluginval \
               --strictness-level 5 \
-              --validate universal/vst3/SuiteChannel.vst3; then
+              --validate universal/vst3/SuiteChannelFocus.vst3; then
             pluginval.app/Contents/MacOS/pluginval \
               --strictness-level 5 --skip-gui-tests \
-              --validate universal/vst3/SuiteChannel.vst3
+              --validate universal/vst3/SuiteChannelFocus.vst3
           fi
 
       - name: Upload the universal bundles
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: SuiteChannel-macos-universal
+          name: SuiteChannelFocus-macos-universal
           path: universal
           if-no-files-found: warn

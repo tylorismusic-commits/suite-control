@@ -7,6 +7,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
+include(GNUInstallDirs)
 
 set(HEARTH_DSP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/hearth-dsp"
     CACHE PATH "Path to the hearth-dsp checkout")
@@ -25,12 +26,25 @@ endfunction()
 
 enable_testing()
 
+set(CLAP_DIR "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}/clap"
+    CACHE PATH "Directory where CLAP bundles are installed")
+set(VST3_DIR "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}/vst3"
+    CACHE PATH "Directory where VST3 bundles are installed")
+set(AU_DIR "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}/au"
+    CACHE PATH "Directory where AU bundles are installed")
+
 find_package(PkgConfig REQUIRED)
 find_package(Threads REQUIRED)
 pkg_check_modules(CAIRO REQUIRED IMPORTED_TARGET cairo)
 pkg_check_modules(FREETYPE REQUIRED IMPORTED_TARGET freetype2)
-pkg_check_modules(X11 REQUIRED IMPORTED_TARGET x11)
-pkg_check_modules(LV2 REQUIRED IMPORTED_TARGET lv2)
+if(APPLE)
+  # The macOS CLAP editor uses Cocoa; LV2 is Linux-only.
+  set(SUITE_X11 OFF)
+else()
+  pkg_check_modules(X11 REQUIRED IMPORTED_TARGET x11)
+  pkg_check_modules(LV2 REQUIRED IMPORTED_TARGET lv2)
+  set(SUITE_X11 ON)
+endif()
 
 set(SUITE_UI_SOURCES src/ui/panel.cpp)
 set(SUITE_DSP_SOURCES third_party/dusk-4k/FourKEQDSP.cpp)
@@ -41,6 +55,157 @@ set(SUITE_RESOURCE_FILES
 # ---------------------------------------------------------------------------
 # CLAP plug-in
 # ---------------------------------------------------------------------------
+if(APPLE)
+enable_language(OBJCXX)
+add_library(suite_control MODULE
+  src/clap/suite_control_clap.cpp
+  ${SUITE_UI_SOURCES}
+  ${SUITE_DSP_SOURCES}
+  src/ui/cocoa_view.mm)
+target_include_directories(suite_control PRIVATE
+  "${CMAKE_SOURCE_DIR}/src" "${HEARTH_DSP_DIR}/include" "${DUSK_EQ_DIR}"
+  "${CMAKE_SOURCE_DIR}/third_party/clap/include" ${CAIRO_INCLUDE_DIRS})
+target_compile_definitions(suite_control PRIVATE SUITE_MACOS_COCOA=1)
+target_compile_options(suite_control PRIVATE -fobjc-arc)
+target_link_libraries(suite_control PRIVATE
+  PkgConfig::CAIRO PkgConfig::FREETYPE
+  "-framework Cocoa" "-framework CoreGraphics" "-framework QuartzCore"
+  Threads::Threads ${CMAKE_DL_LIBS})
+target_compile_features(suite_control PRIVATE cxx_std_17)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(suite_control PRIVATE -Wall -Wextra -fvisibility=hidden)
+endif()
+set_target_properties(suite_control PROPERTIES
+  PREFIX ""
+  OUTPUT_NAME "SuiteControl"
+  SUFFIX ".dylib"
+  LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/macos")
+
+set(CLAP_BUNDLE "${CMAKE_BINARY_DIR}/clap/SuiteControl.clap")
+find_program(DYLIBBUNDLER dylibbundler)
+add_custom_target(suite_control_bundle ALL
+  COMMAND ${CMAKE_COMMAND} -E remove_directory "${CLAP_BUNDLE}"
+  COMMAND ${CMAKE_COMMAND} -E make_directory
+          "${CLAP_BUNDLE}/Contents/MacOS"
+  COMMAND ${CMAKE_COMMAND} -E copy
+          "$<TARGET_FILE:suite_control>"
+          "${CLAP_BUNDLE}/Contents/MacOS/SuiteControl"
+  COMMAND ${CMAKE_COMMAND} -E copy
+          "${CMAKE_SOURCE_DIR}/packaging/macos/Info.plist"
+          "${CLAP_BUNDLE}/Contents/Info.plist"
+  COMMAND ${CMAKE_COMMAND} -E make_directory
+          "${CLAP_BUNDLE}/Contents/Resources/SuiteControl.resources"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different ${SUITE_RESOURCE_FILES}
+          "${CLAP_BUNDLE}/Contents/Resources/SuiteControl.resources/"
+  DEPENDS suite_control ${SUITE_RESOURCE_FILES})
+if(DYLIBBUNDLER)
+  add_custom_command(TARGET suite_control_bundle POST_BUILD
+    COMMAND "${DYLIBBUNDLER}" -od -b
+            -x "${CLAP_BUNDLE}/Contents/MacOS/SuiteControl"
+            -d "${CLAP_BUNDLE}/Contents/Frameworks"
+            -p "@loader_path/../Frameworks")
+endif()
+
+# ---------------------------------------------------------------------------
+# VST3 and AUv2 projections of the same CLAP (clap-wrapper)
+#
+# Both wrappers load the .clap we just built from their own Contents/PlugIns,
+# so the bundles stay self-contained: no copy of the plug-in has to be
+# installed for the wrapper to work.
+# ---------------------------------------------------------------------------
+# clap-wrapper 0.18's VST3 queryInterface uses an unqualified `iid`, which
+# newer compilers reject as ambiguous with the Steinberg interface iids.
+# Pass its `_iid` argument instead (same patch as Comp Suite/Tre/5153).
+set(_cw_vst3_header
+  "${CMAKE_SOURCE_DIR}/third_party/clap-wrapper/src/wrapasvst3.h")
+if(EXISTS "${_cw_vst3_header}")
+  file(READ "${_cw_vst3_header}" _cw_vst3_text)
+  if(_cw_vst3_text MATCHES "iidEqual\\(iid,")
+    string(REPLACE "iidEqual(iid," "iidEqual(_iid," _cw_vst3_text "${_cw_vst3_text}")
+    file(WRITE "${_cw_vst3_header}" "${_cw_vst3_text}")
+    message(STATUS "clap-wrapper: patched wrapasvst3.h for iid lookup")
+  endif()
+endif()
+
+set(CLAP_WRAPPER_DOWNLOAD_DEPENDENCIES ON)
+add_subdirectory(${CMAKE_SOURCE_DIR}/third_party/clap-wrapper EXCLUDE_FROM_ALL)
+
+set(SUITE_VST3_BUNDLE "${CMAKE_BINARY_DIR}/vst3/SuiteControl.vst3")
+set(SUITE_AUV2_BUNDLE "${CMAKE_BINARY_DIR}/au/SuiteControl.component")
+
+add_library(suite_control_vst3 MODULE)
+add_dependencies(suite_control_vst3 suite_control_bundle)
+target_add_vst3_wrapper(TARGET suite_control_vst3
+  OUTPUT_NAME "SuiteControl"
+  BUNDLE_IDENTIFIER "com.tylorismusic.suitecontrol"
+  BUNDLE_VERSION "${PROJECT_VERSION}"
+  ASSET_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/vst3"
+  MACOS_EMBEDDED_CLAP_LOCATION "${CLAP_BUNDLE}")
+
+add_library(suite_control_auv2 MODULE)
+add_dependencies(suite_control_auv2 suite_control_bundle)
+target_add_auv2_wrapper(TARGET suite_control_auv2
+  OUTPUT_NAME "SuiteControl"
+  BUNDLE_IDENTIFIER "com.tylorismusic.suitecontrol"
+  BUNDLE_VERSION "${PROJECT_VERSION}"
+  MANUFACTURER_NAME "tylorismusic"
+  MANUFACTURER_CODE "Tylr"
+  SUBTYPE_CODE "ScCt"
+  INSTRUMENT_TYPE "aufx"
+  MACOS_EMBEDDED_CLAP_LOCATION "${CLAP_BUNDLE}")
+# The AUv2 build helper loads the CLAP bundle to read its metadata, and
+# clap-wrapper only orders it after the CLAP library -- not after our bundle
+# target, whose POST_BUILD runs dylibbundler over the same bundle.  Without
+# this the helper can dlopen a bundle that is being rewritten (SIGSEGV).
+add_dependencies(suite_control_auv2-build-helper suite_control_bundle)
+set_target_properties(suite_control_auv2 PROPERTIES
+  LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/au")
+
+# The wrapper generates Contents/Info.plist with its AudioComponents entry at
+# build time and copies it PRE_BUILD, but CMake writes its own default bundle
+# plist when the wrapper links -- and only then.  A build where the CLAP
+# changed but the wrapper did not relink kept whatever plist happened to be
+# there, which is how a component ends up registered nowhere.  An always-run
+# target installs the generated plist after every build; the signing targets
+# depend on it, so the signature covers it.
+add_custom_target(suite_control_auv2_plist ALL
+  COMMAND ${CMAKE_COMMAND} -E copy
+          "${CMAKE_BINARY_DIR}/suite_control_auv2-build-helper-output/auv2_Info.plist"
+          "$<TARGET_BUNDLE_DIR:suite_control_auv2>/Contents/Info.plist"
+  COMMENT "Installing the generated AUv2 Info.plist"
+  DEPENDS suite_control_auv2)
+
+# Embedding the CLAP happens PRE_BUILD, which invalidates any signature the
+# wrapper had, so re-sign the finished bundles.
+find_program(CODESIGN codesign)
+if(CODESIGN)
+  add_custom_target(suite_control_clap_sign ALL
+    COMMAND "${CODESIGN}" --force --deep --sign - "${CLAP_BUNDLE}"
+    COMMENT "Ad-hoc signing ${CLAP_BUNDLE}"
+    DEPENDS suite_control_bundle
+    VERBATIM)
+  add_custom_target(suite_control_vst3_sign ALL
+    COMMAND "${CODESIGN}" --force --deep --sign - "${SUITE_VST3_BUNDLE}"
+    COMMENT "Ad-hoc signing ${SUITE_VST3_BUNDLE}"
+    DEPENDS suite_control_vst3
+    VERBATIM)
+  add_custom_target(suite_control_auv2_sign ALL
+    COMMAND "${CODESIGN}" --force --deep --sign - "${SUITE_AUV2_BUNDLE}"
+    COMMENT "Ad-hoc signing ${SUITE_AUV2_BUNDLE}"
+    DEPENDS suite_control_auv2
+    VERBATIM)
+  add_dependencies(suite_control_auv2_sign suite_control_auv2_plist)
+  # Wrappers embed and inspect the CLAP bundle; make sure our signature has
+  # finished before they copy or dlopen it.
+  add_dependencies(suite_control_vst3 suite_control_clap_sign)
+  add_dependencies(suite_control_auv2 suite_control_clap_sign)
+  add_dependencies(suite_control_auv2-build-helper suite_control_clap_sign)
+endif()
+
+install(DIRECTORY "${CLAP_BUNDLE}" DESTINATION "${CLAP_DIR}")
+install(DIRECTORY "${SUITE_VST3_BUNDLE}" DESTINATION "${VST3_DIR}")
+install(DIRECTORY "${SUITE_AUV2_BUNDLE}" DESTINATION "${AU_DIR}")
+else()
 add_library(suite_control MODULE
   src/clap/suite_control_clap.cpp
   ${SUITE_UI_SOURCES}
@@ -67,10 +232,12 @@ add_custom_target(suite_control_bundle ALL
   COMMAND ${CMAKE_COMMAND} -E copy_if_different ${SUITE_RESOURCE_FILES}
           "${CLAP_RES}/"
   DEPENDS suite_control ${SUITE_RESOURCE_FILES})
+endif()  # APPLE
 
 # ---------------------------------------------------------------------------
-# LV2 bundle
+# LV2 bundle (Linux only; macOS ships CLAP/VST3/AU)
 # ---------------------------------------------------------------------------
+if(SUITE_X11)
 set(SC_LV2_DIR "${CMAKE_BINARY_DIR}/lv2/suite-control.lv2")
 
 add_library(suite_control_lv2 MODULE
@@ -142,6 +309,7 @@ else()
   add_test(NAME suite_lv2_ui_host
     COMMAND suite_lv2_ui_host_test "${SC_LV2_DIR}")
 endif()
+endif()  # SUITE_X11
 
 # ---------------------------------------------------------------------------
 # Tests
@@ -164,7 +332,10 @@ target_include_directories(suite_control_panel_test PRIVATE
 target_link_libraries(suite_control_panel_test PRIVATE
   PkgConfig::CAIRO PkgConfig::FREETYPE)
 target_compile_features(suite_control_panel_test PRIVATE cxx_std_17)
-add_test(NAME suite_control_panel COMMAND suite_control_panel_test)
+if(SUITE_X11)
+  # The panel test drives the peer bus, which is a Linux shared-memory feature.
+  add_test(NAME suite_control_panel COMMAND suite_control_panel_test)
+endif()
 
 add_executable(suite_control_host_test test/clap_host_test.cpp)
 target_include_directories(suite_control_host_test PRIVATE
@@ -172,13 +343,20 @@ target_include_directories(suite_control_host_test PRIVATE
 target_link_libraries(suite_control_host_test PRIVATE ${CMAKE_DL_LIBS})
 target_compile_features(suite_control_host_test PRIVATE cxx_std_17)
 add_dependencies(suite_control_host_test suite_control_bundle)
-add_test(NAME suite_control_host
-  COMMAND suite_control_host_test "${CLAP_BUNDLE}")
+if(APPLE)
+  add_test(NAME suite_control_host
+    COMMAND suite_control_host_test "${CLAP_BUNDLE}/Contents/MacOS/SuiteControl")
+else()
+  add_test(NAME suite_control_host
+    COMMAND suite_control_host_test "${CLAP_BUNDLE}")
+endif()
 
 add_executable(suite_peer_protocol_test test/peer_protocol_test.cpp)
 target_include_directories(suite_peer_protocol_test PRIVATE "${CMAKE_SOURCE_DIR}/src")
 target_compile_features(suite_peer_protocol_test PRIVATE cxx_std_17)
-add_test(NAME suite_peer_protocol COMMAND suite_peer_protocol_test)
+if(SUITE_X11)
+  add_test(NAME suite_peer_protocol COMMAND suite_peer_protocol_test)
+endif()
 
 add_executable(suite_osc_test test/osc_test.cpp)
 target_include_directories(suite_osc_test PRIVATE "${CMAKE_SOURCE_DIR}/src")
@@ -193,18 +371,22 @@ target_include_directories(suite_peer_integration PRIVATE
   "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/third_party/clap/include")
 target_link_libraries(suite_peer_integration PRIVATE ${CMAKE_DL_LIBS})
 target_compile_features(suite_peer_integration PRIVATE cxx_std_17)
-add_test(NAME suite_peer_integration
-  COMMAND suite_peer_integration "${PLUS_CLAP}")
-add_test(NAME suite_peer_integration_focus
-  COMMAND suite_peer_integration
-          "${CMAKE_BINARY_DIR}/clap/SuiteChannelFocus.clap"
-          "Suite Channel Focus")
+if(SUITE_X11)
+  add_test(NAME suite_peer_integration
+    COMMAND suite_peer_integration "${PLUS_CLAP}")
+  add_test(NAME suite_peer_integration_focus
+    COMMAND suite_peer_integration
+            "${CMAKE_BINARY_DIR}/clap/SuiteChannelFocus.clap"
+            "Suite Channel Focus")
+endif()
 
 suite_hide_symbols(suite_control)
 
+if(SUITE_X11)
 suite_hide_symbols(suite_control_lv2)
 
 suite_hide_symbols(suite_control_lv2_ui)
+endif()
 
 # ---------------------------------------------------------------------------
 # Suite Channel Plus (same distribution, separate plug-ins)
@@ -212,8 +394,10 @@ suite_hide_symbols(suite_control_lv2_ui)
 add_subdirectory(channel-plus)
 add_subdirectory(channel-focus)
 
+if(SUITE_X11)
 # ---------------------------------------------------------------------------
-# The installed LV2 bundle: both plug-ins, one manifest, one set of resources.
+# The installed LV2 bundle: all three plug-ins, one manifest, one set of
+# resources.
 # ---------------------------------------------------------------------------
 set(SUITE_LV2_DIR "${CMAKE_BINARY_DIR}/lv2/suite.lv2")
 add_custom_target(suite_lv2_bundle ALL
@@ -272,9 +456,16 @@ else()
   add_test(NAME bundle_ui_focus
     COMMAND focus_lv2_ui_host_test "${SUITE_LV2_DIR}")
 endif()
+endif()  # SUITE_X11
 
 message(STATUS "Suite bundle ${PROJECT_VERSION}")
+if(SUITE_X11)
 message(STATUS "  LV2: ${SUITE_LV2_DIR}")
+endif()
 message(STATUS "  CLAP: ${CMAKE_BINARY_DIR}/clap/SuiteControl.clap")
 message(STATUS "  CLAP: ${CMAKE_BINARY_DIR}/clap/SuiteChannelPlus.clap")
 message(STATUS "  CLAP: ${CMAKE_BINARY_DIR}/clap/SuiteChannelFocus.clap")
+if(APPLE)
+message(STATUS "  VST3: ${CMAKE_BINARY_DIR}/vst3")
+message(STATUS "  AU:   ${CMAKE_BINARY_DIR}/au")
+endif()

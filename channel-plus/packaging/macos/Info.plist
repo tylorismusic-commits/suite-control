@@ -3,13 +3,13 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
-  <key>CFBundleExecutable</key><string>SuiteChannel</string>
-  <key>CFBundleIdentifier</key><string>com.tylorismusic.suitechannel</string>
+  <key>CFBundleExecutable</key><string>SuiteChannelPlus</string>
+  <key>CFBundleIdentifier</key><string>com.tylorismusic.suitechannelplus</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-  <key>CFBundleName</key><string>Suite Channel</string>
+  <key>CFBundleName</key><string>Suite Channel Plus</string>
   <key>CFBundlePackageType</key><string>BNDL</string>
-  <key>CFBundleShortVersionString</key><string>0.3.0</string>
-  <key>CFBundleVersion</key><string>0.3.0</string>
+  <key>CFBundleShortVersionString</key><string>0.4.1</string>
+  <key>CFBundleVersion</key><string>0.4.1</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>

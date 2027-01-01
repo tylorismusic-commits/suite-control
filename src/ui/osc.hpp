@@ -91,6 +91,10 @@ class OscLink {
     if (fd_ < 0) return false;
     int reuse = 1;
     setsockopt(fd_, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
+#ifdef SO_NOSIGPIPE
+    int noSigPipe = 1;
+    setsockopt(fd_, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, sizeof(noSigPipe));
+#endif
     sockaddr_in local{};
     local.sin_family = AF_INET;
     local.sin_port = htons(recvPort_);

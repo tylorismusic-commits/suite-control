@@ -82,12 +82,12 @@ std::string bundleResourceDir() {
     }
 #ifdef SUITE_MACOS_COCOA
     // Resources live in Contents/Resources, next to Contents/MacOS.
-    return path + "/../Resources/SuiteChannel.resources";
+    return path + "/../Resources/SuiteChannelPlus.resources";
 #else
-    return path + "/SuiteChannel.resources";
+    return path + "/SuiteChannelPlus.resources";
 #endif
   }
-  return "SuiteChannel.resources";
+  return "SuiteChannelPlus.resources";
 }
 
 // ---------------------------------------------------------------------------

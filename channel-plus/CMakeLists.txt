@@ -44,12 +44,18 @@ enable_testing()
 
 set(CLAP_DIR "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}/clap"
     CACHE PATH "Directory where CLAP bundles are installed")
+set(VST3_DIR "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}/vst3"
+    CACHE PATH "Directory where VST3 bundles are installed")
+set(AU_DIR "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}/au"
+    CACHE PATH "Directory where AU bundles are installed")
 set(LV2_DIR "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}/lv2"
     CACHE PATH "Directory where the LV2 bundle is installed")
 
 find_package(PkgConfig REQUIRED)
 find_package(Threads REQUIRED)
-pkg_check_modules(LV2 REQUIRED IMPORTED_TARGET lv2)
+if(NOT APPLE)
+  pkg_check_modules(LV2 REQUIRED IMPORTED_TARGET lv2)
+endif()
 pkg_check_modules(CAIRO REQUIRED IMPORTED_TARGET cairo)
 pkg_check_modules(FREETYPE REQUIRED IMPORTED_TARGET freetype2)
 # The editor hosts are X11 today.  macOS builds the portable subset (DSP,
@@ -132,8 +138,24 @@ endif()
 # so the bundles stay self-contained: no copy of the plug-in has to be
 # installed for the wrapper to work.
 # ---------------------------------------------------------------------------
-set(CLAP_WRAPPER_DOWNLOAD_DEPENDENCIES ON)
-add_subdirectory(${SUITE_ROOT}/third_party/clap-wrapper EXCLUDE_FROM_ALL)
+# clap-wrapper 0.18's VST3 queryInterface uses an unqualified `iid`, which
+# newer compilers reject as ambiguous with the Steinberg interface iids.
+# Pass its `_iid` argument instead (same patch as Comp Suite/Tre/5153).
+set(_cw_vst3_header
+  "${SUITE_ROOT}/third_party/clap-wrapper/src/wrapasvst3.h")
+if(EXISTS "${_cw_vst3_header}")
+  file(READ "${_cw_vst3_header}" _cw_vst3_text)
+  if(_cw_vst3_text MATCHES "iidEqual\\(iid,")
+    string(REPLACE "iidEqual(iid," "iidEqual(_iid," _cw_vst3_text "${_cw_vst3_text}")
+    file(WRITE "${_cw_vst3_header}" "${_cw_vst3_text}")
+    message(STATUS "clap-wrapper: patched wrapasvst3.h for iid lookup")
+  endif()
+endif()
+
+if(NOT TARGET clap)
+  set(CLAP_WRAPPER_DOWNLOAD_DEPENDENCIES ON)
+  add_subdirectory(${SUITE_ROOT}/third_party/clap-wrapper EXCLUDE_FROM_ALL)
+endif()
 
 set(SUITE_VST3_BUNDLE "${CMAKE_BINARY_DIR}/vst3/SuiteChannelPlus.vst3")
 set(SUITE_AUV2_BUNDLE "${CMAKE_BINARY_DIR}/au/SuiteChannelPlus.component")
@@ -142,7 +164,7 @@ add_library(suite_channel_plus_vst3 MODULE)
 add_dependencies(suite_channel_plus_vst3 suite_channel_plus_bundle)
 target_add_vst3_wrapper(TARGET suite_channel_plus_vst3
   OUTPUT_NAME "SuiteChannelPlus"
-  BUNDLE_IDENTIFIER "com.tylorismusic.suitechannel"
+  BUNDLE_IDENTIFIER "com.tylorismusic.suitechannelplus"
   BUNDLE_VERSION "${PROJECT_VERSION}"
   ASSET_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/vst3"
   MACOS_EMBEDDED_CLAP_LOCATION "${SUITE_CLAP_BUNDLE}")
@@ -151,7 +173,7 @@ add_library(suite_channel_plus_auv2 MODULE)
 add_dependencies(suite_channel_plus_auv2 suite_channel_plus_bundle)
 target_add_auv2_wrapper(TARGET suite_channel_plus_auv2
   OUTPUT_NAME "SuiteChannelPlus"
-  BUNDLE_IDENTIFIER "com.tylorismusic.suitechannel"
+  BUNDLE_IDENTIFIER "com.tylorismusic.suitechannelplus"
   BUNDLE_VERSION "${PROJECT_VERSION}"
   MANUFACTURER_NAME "tylorismusic"
   MANUFACTURER_CODE "Tylr"
@@ -184,6 +206,11 @@ add_custom_target(suite_channel_plus_auv2_plist ALL
 # wrapper had, so re-sign the finished bundles.
 find_program(CODESIGN codesign)
 if(CODESIGN)
+  add_custom_target(suite_channel_plus_clap_sign ALL
+    COMMAND "${CODESIGN}" --force --deep --sign - "${SUITE_CLAP_BUNDLE}"
+    COMMENT "Ad-hoc signing ${SUITE_CLAP_BUNDLE}"
+    DEPENDS suite_channel_plus_bundle
+    VERBATIM)
   add_custom_target(suite_channel_plus_vst3_sign ALL
     COMMAND "${CODESIGN}" --force --deep --sign - "${SUITE_VST3_BUNDLE}"
     COMMENT "Ad-hoc signing ${SUITE_VST3_BUNDLE}"
@@ -195,9 +222,16 @@ if(CODESIGN)
     DEPENDS suite_channel_plus_auv2
     VERBATIM)
   add_dependencies(suite_channel_plus_auv2_sign suite_channel_plus_auv2_plist)
+  # Wrappers embed and inspect the CLAP bundle; make sure our signature has
+  # finished before they copy or dlopen it.
+  add_dependencies(suite_channel_plus_vst3 suite_channel_plus_clap_sign)
+  add_dependencies(suite_channel_plus_auv2 suite_channel_plus_clap_sign)
+  add_dependencies(suite_channel_plus_auv2-build-helper suite_channel_plus_clap_sign)
 endif()
 
 install(DIRECTORY "${SUITE_CLAP_BUNDLE}" DESTINATION "${CLAP_DIR}")
+install(DIRECTORY "${SUITE_VST3_BUNDLE}" DESTINATION "${VST3_DIR}")
+install(DIRECTORY "${SUITE_AUV2_BUNDLE}" DESTINATION "${AU_DIR}")
 elseif(SUITE_X11)
 add_library(suite_channel_plus MODULE
   src/clap/suite_channel_plus_clap.cpp
@@ -233,8 +267,9 @@ install(FILES ${SUITE_RESOURCE_FILES}
 endif()  # APPLE / SUITE_X11
 
 # ---------------------------------------------------------------------------
-# LV2 bundle
+# LV2 bundle (Linux only)
 # ---------------------------------------------------------------------------
+if(NOT APPLE)
 set(LV2_BUNDLE_DIR "${CMAKE_BINARY_DIR}/lv2/suite-channel-plus.lv2")
 
 add_library(suite_channel_plus_lv2 MODULE
@@ -294,6 +329,7 @@ install(FILES
           lv2/presets.ttl
         ${SUITE_RESOURCE_FILES}
         DESTINATION "${LV2_DIR}/suite-channel.lv2")
+endif()  # NOT APPLE
 
 # ---------------------------------------------------------------------------
 # Tools
@@ -318,7 +354,10 @@ add_test(NAME suite_dsp COMMAND suite_dsp_test)
 add_executable(suite_peer_test test/peer_test.cpp)
 target_include_directories(suite_peer_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_compile_features(suite_peer_test PRIVATE cxx_std_17)
-add_test(NAME suite_peer COMMAND suite_peer_test)
+if(NOT APPLE)
+  # The peer bus is a Linux shared-memory feature; elsewhere it is a no-op.
+  add_test(NAME suite_peer COMMAND suite_peer_test)
+endif()
 
 add_executable(suite_panel_test test/test_panel.cpp ${SUITE_UI_SOURCES})
 target_include_directories(suite_panel_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
