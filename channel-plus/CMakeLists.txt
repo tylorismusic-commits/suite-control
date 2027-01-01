@@ -182,6 +182,8 @@ set_target_properties(suite_channel_plus_auv2 PROPERTIES
 # target installs the generated plist after every build; the signing targets
 # depend on it, so the signature covers it.
 add_custom_target(suite_channel_plus_auv2_plist ALL
+  COMMAND ${CMAKE_COMMAND} -E make_directory
+          "$<TARGET_BUNDLE_DIR:suite_channel_plus_auv2>/Contents"
   COMMAND ${CMAKE_COMMAND} -E copy
           "${CMAKE_BINARY_DIR}/suite_channel_plus_auv2-build-helper-output/auv2_Info.plist"
           "$<TARGET_BUNDLE_DIR:suite_channel_plus_auv2>/Contents/Info.plist"
