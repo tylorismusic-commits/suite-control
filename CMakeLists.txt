@@ -113,20 +113,6 @@ endif()
 # so the bundles stay self-contained: no copy of the plug-in has to be
 # installed for the wrapper to work.
 # ---------------------------------------------------------------------------
-# clap-wrapper 0.18's VST3 queryInterface uses an unqualified `iid`, which
-# newer compilers reject as ambiguous with the Steinberg interface iids.
-# Pass its `_iid` argument instead (same patch as Comp Suite/Tre/5153).
-set(_cw_vst3_header
-  "${CMAKE_SOURCE_DIR}/third_party/clap-wrapper/src/wrapasvst3.h")
-if(EXISTS "${_cw_vst3_header}")
-  file(READ "${_cw_vst3_header}" _cw_vst3_text)
-  if(_cw_vst3_text MATCHES "iidEqual\\(iid,")
-    string(REPLACE "iidEqual(iid," "iidEqual(_iid," _cw_vst3_text "${_cw_vst3_text}")
-    file(WRITE "${_cw_vst3_header}" "${_cw_vst3_text}")
-    message(STATUS "clap-wrapper: patched wrapasvst3.h for iid lookup")
-  endif()
-endif()
-
 set(CLAP_WRAPPER_DOWNLOAD_DEPENDENCIES ON)
 add_subdirectory(${CMAKE_SOURCE_DIR}/third_party/clap-wrapper EXCLUDE_FROM_ALL)
 
