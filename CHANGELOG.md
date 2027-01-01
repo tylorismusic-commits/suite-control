@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.14.0 — 2027-01-01
+
+- Added macOS universal builds for Suite Control, Suite Channel Plus and
+  Suite Channel Focus: Cocoa hosts for the editors, CLAP bundles, VST3 and
+  AUv2 projections, and a root macOS workflow producing a combined
+  `clap/`, `vst3/`, `au/` artifact. The peer bus remains Linux-only and is a
+  no-op on macOS; Linux LV2/CLAP behavior is unchanged.
+- The CLAP descriptors now report the real Suite bundle version (0.14.0).
 
 - Summary strip EQ/DYN views now hide the per-channel IN/OUT meters (still
   shown on MIX/INPUT/OUT) and use the freed height for model-mapped controls,

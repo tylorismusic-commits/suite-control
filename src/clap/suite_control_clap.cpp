@@ -39,7 +39,7 @@ namespace {
 constexpr const char* kPluginId = "com.tylorismusic.suitecontrol";
 constexpr const char* kPluginName = "Suite Control";
 constexpr const char* kVendor = "tylorismusic";
-constexpr const char* kVersion = "0.1.0";
+constexpr const char* kVersion = "0.14.0";
 
 std::string bundleResourceDir() {
   Dl_info info{};
