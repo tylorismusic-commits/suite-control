@@ -177,7 +177,7 @@ add_custom_target(suite_channel_focus_auv2_plist ALL
   COMMAND ${CMAKE_COMMAND} -E make_directory
           "$<TARGET_BUNDLE_DIR:suite_channel_focus_auv2>/Contents"
   COMMAND ${CMAKE_COMMAND} -E copy
-          "${CMAKE_BINARY_DIR}/suite_channel_focus_auv2-build-helper-output/auv2_Info.plist"
+          "${CMAKE_CURRENT_BINARY_DIR}/suite_channel_focus_auv2-build-helper-output/auv2_Info.plist"
           "$<TARGET_BUNDLE_DIR:suite_channel_focus_auv2>/Contents/Info.plist"
   COMMENT "Installing the generated AUv2 Info.plist"
   DEPENDS suite_channel_focus_auv2)
