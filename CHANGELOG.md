@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.1 — 2027-01-02
+
+- Suite Control CLAP now implements `clap.configurable-audio-ports` with mono
+  and stereo main I/O (matching Channel Plus and Focus), so the AU/VST3
+  wrappers expose mono layouts and hosts such as Logic list the plug-in on
+  mono tracks. Added the `stereo` descriptor feature.
+
 ## 0.14.0 — 2027-01-01
 
 - Added macOS universal builds for Suite Control, Suite Channel Plus and

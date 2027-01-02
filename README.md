@@ -1,6 +1,6 @@
 # Suite Control
 
-**Suite 0.14.0** · GPL-3.0-or-later · Linux (CLAP + LV2), macOS universal (CLAP + VST3 + AUv2)
+**Suite 0.14.1** · GPL-3.0-or-later · Linux (CLAP + LV2), macOS universal (CLAP + VST3 + AUv2)
 
 **User manual:** [Suite Control & Suite Channel Plus (PDF)](docs/Suite-Control-Manual.pdf) · [Markdown source](docs/manual.md)
 

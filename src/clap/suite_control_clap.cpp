@@ -1,6 +1,7 @@
 // Suite Control — CLAP plug-in
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <clap/clap.h>
+#include <clap/ext/configurable-audio-ports.h>
 
 #include <dlfcn.h>
 
@@ -39,7 +40,7 @@ namespace {
 constexpr const char* kPluginId = "com.tylorismusic.suitecontrol";
 constexpr const char* kPluginName = "Suite Control";
 constexpr const char* kVendor = "tylorismusic";
-constexpr const char* kVersion = "0.14.0";
+constexpr const char* kVersion = "0.14.1";
 
 std::string bundleResourceDir() {
   Dl_info info{};
@@ -422,6 +423,9 @@ struct Plugin {
   std::atomic<bool> active{false};
   std::atomic<uint32_t> reportedLatency{0xffffffffu};
   std::vector<float> monoRight;
+  // Main bus widths for clap.configurable-audio-ports.
+  std::atomic<uint32_t> inChannels{2};
+  std::atomic<uint32_t> outChannels{2};
   suite::EmbeddedPanel embedded;
   std::unique_ptr<Editor> popup;
 };
@@ -429,7 +433,8 @@ struct Plugin {
 const char* const kFeatures[] = {CLAP_PLUGIN_FEATURE_AUDIO_EFFECT,
                                  CLAP_PLUGIN_FEATURE_COMPRESSOR,
                                  CLAP_PLUGIN_FEATURE_EQUALIZER,
-                                 CLAP_PLUGIN_FEATURE_MASTERING, nullptr};
+                                 CLAP_PLUGIN_FEATURE_MASTERING,
+                                 CLAP_PLUGIN_FEATURE_STEREO, nullptr};
 
 Plugin* self(const clap_plugin_t* p) {
   return static_cast<Plugin*>(p->plugin_data);
@@ -626,19 +631,58 @@ const clap_plugin_state_t kStateExt = {stateSave, stateLoad};
 uint32_t audioPortsCount(const clap_plugin_t*, bool isInput) {
   return isInput ? 1 : 1;
 }
-bool audioPortsInfo(const clap_plugin_t*, uint32_t index, bool isInput,
+bool audioPortsInfo(const clap_plugin_t* p, uint32_t index, bool isInput,
                     clap_audio_port_info_t* info) {
   if (index != 0) return false;
+  const Plugin* s = self(p);
+  const uint32_t channels =
+      s ? (isInput ? s->inChannels : s->outChannels)
+              .load(std::memory_order_relaxed)
+        : 2u;
   std::memset(info, 0, sizeof(*info));
-  info->id = 0;
-  info->channel_count = 2;
-  info->port_type = CLAP_PORT_STEREO;
+  info->id = isInput ? 0 : 1;
+  info->channel_count = channels;
+  info->port_type = channels == 1 ? CLAP_PORT_MONO : CLAP_PORT_STEREO;
   info->in_place_pair = CLAP_INVALID_ID;
-  writeName(info->name, sizeof(info->name), isInput ? "Input" : "Output");
+  info->name[0] = '\0';
+  const char* nm = isInput ? "Input" : "Output";
+  for (size_t i = 0; i + 1 < sizeof(info->name) && nm[i]; ++i) info->name[i] = nm[i];
   info->flags = CLAP_AUDIO_PORT_IS_MAIN;
   return true;
 }
 const clap_plugin_audio_ports_t kPortsExt = {audioPortsCount, audioPortsInfo};
+
+bool configurableCanApply(
+    const clap_plugin_t* p,
+    const clap_audio_port_configuration_request_t* requests, uint32_t count) {
+  const Plugin* s = self(p);
+  if (!s || !requests || count == 0) return false;
+  bool sawIn = false, sawOut = false;
+  uint32_t mainIn = 0, mainOut = 0;
+  for (uint32_t i = 0; i < count; ++i) {
+    const auto& r = requests[i];
+    if (r.port_index != 0 || r.channel_count == 0 || r.channel_count > 2) {
+      return false;
+    }
+    (r.is_input ? mainIn : mainOut) = r.channel_count;
+    (r.is_input ? sawIn : sawOut) = true;
+  }
+  return !(sawIn && sawOut) || mainIn == mainOut;
+}
+bool configurableApply(const clap_plugin_t* p,
+                       const clap_audio_port_configuration_request_t* requests,
+                       uint32_t count) {
+  if (!configurableCanApply(p, requests, count)) return false;
+  Plugin* s = self(p);
+  for (uint32_t i = 0; i < count; ++i) {
+    const auto& r = requests[i];
+    (r.is_input ? s->inChannels : s->outChannels)
+        .store(r.channel_count, std::memory_order_relaxed);
+  }
+  return true;
+}
+const clap_plugin_configurable_audio_ports_t kConfigurablePortsExt = {
+    configurableCanApply, configurableApply};
 
 // --- Latency ----------------------------------------------------------------
 uint32_t latencyGet(const clap_plugin_t* p) {
@@ -868,6 +912,9 @@ const void* pluginGetExtension(const clap_plugin_t*, const char* id) {
   if (std::strcmp(id, CLAP_EXT_PARAMS) == 0) return &kParamsExt;
   if (std::strcmp(id, CLAP_EXT_STATE) == 0) return &kStateExt;
   if (std::strcmp(id, CLAP_EXT_AUDIO_PORTS) == 0) return &kPortsExt;
+  if (std::strcmp(id, CLAP_EXT_CONFIGURABLE_AUDIO_PORTS) == 0) {
+    return &kConfigurablePortsExt;
+  }
   if (std::strcmp(id, CLAP_EXT_LATENCY) == 0) return &kLatencyExt;
   if (std::strcmp(id, CLAP_EXT_GUI) == 0) return &kGuiExt;
   if (std::strcmp(id, reaper::kExtensionId) == 0) return &kEmbedExt;
